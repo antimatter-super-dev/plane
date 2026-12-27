@@ -13,9 +13,19 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
+from plane.api.views.engineering import Board, DashboardAPI, EngineeringAPI
+
 handler404 = "plane.app.views.error_404.custom_404_view"
 
 urlpatterns = [
+    path("api/workspaces/<slug:slug>/engineering/", Board.as_view(http_method_names=["get"]), name="engineering-board"),
+    path(
+        "api/workspaces/<slug:slug>/engineering/<uuid:pk>/",
+        Board.as_view(http_method_names=["post"]),
+        name="engineering-edit",
+    ),
+    path("api/v1/workspaces/<slug:slug>/engineering/", DashboardAPI.as_view()),
+    path("api/v1/workspaces/<slug:slug>/engineering/<uuid:pk>/", EngineeringAPI.as_view()),
     path("api/", include("plane.app.urls")),
     path("api/public/", include("plane.space.urls")),
     path("api/instances/", include("plane.license.urls")),

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engineering · {{ slug }}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f8fa;color:#202630;font:15px/1.5 system-ui}
+main{max-width:1080px;margin:auto;padding:5vh 4vw}a{color:#344dbe;text-decoration:none}
+h1{font-size:32px;letter-spacing:-1px;margin:6px 0 24px}
+nav,form,footer{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:16px 0}
+nav a,details{background:white;border:1px solid #dfe3eb;border-radius:10px}
+nav a{flex:1;min-width:120px;padding:14px;color:#525c6b}strong{display:block;color:#161c29;font-size:26px}
+details{margin:8px 0;padding:14px}summary{cursor:pointer}summary span,small{color:#667085}
+summary b{margin:0 12px;color:#3948a1}section{padding:12px;border-top:1px solid #edf0f4;margin-top:10px}
+input,select,button{font:inherit;padding:7px 10px;border-radius:6px;border:1px solid #d6dbe5;max-width:100%}
+label{display:grid;gap:4px;font-size:14px}button{background:#3749bf;color:white;cursor:pointer}
+.wide{flex:1;min-width:200px}fieldset{width:100%;border:0;padding:0;margin:0}fieldset div{display:flex;gap:8px;margin:5px 0}
+fieldset input{width:48%}footer{justify-content:space-between}
+</style>
+<main>
+<a href="/{{ slug }}/">← {{ slug }}</a>
+<h1>Engineering</h1>
+<nav>
+<a href="?">Open work<strong>{{ summary.total }}</strong></a>
+<a href="?scope=review">Open PRs<strong>{{ summary.review }}</strong></a>
+<a href="?scope=recurring">Recurring<strong>{{ summary.recurring }}</strong></a>
+<a href="?scope=all">All work<strong>{{ summary.all_items }}</strong></a>
+</nav>
+<form><input class="wide" name="q" value="{{ q }}" placeholder="Find a work item or project code" aria-label="Search">
+<input type="hidden" name="scope" value="{{ scope }}"><button>Search</button></form>
+{% for row in results %}
+<details>
+<summary><b>{{ row.key }}</b>{{ row.name }} · <span>{{ row.state }}{% if row.target_date %} · {{ row.target_date }}{% endif %}{% if row.pull_request %} · PR {{ row.pull_state|default:"pending" }}{% endif %}{% if row.cadence %} · {{ row.cadence }}{% endif %}</span></summary>
+<section>
+<a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.id }}/">Open in {{ row.project }} ↗</a>
+{% if row.pull_request %} · <a href="{{ row.pull_request }}">View pull request ↗</a>{% endif %}
+<form method="post" action="{% url 'engineering-edit' slug row.id %}">
+{% csrf_token %}
+<fieldset><legend>Custom fields</legend>
+{% for name,value in row.pairs %}
+<div><input aria-label="Field name" name="name" value="{{ name }}" maxlength="64"><input aria-label="Value" name="value" value="{{ value }}" maxlength="512"></div>
+{% endfor %}
+<div><input name="name" maxlength="64" placeholder="New field" aria-label="New field"><input name="value" maxlength="512" placeholder="Value" aria-label="New value"></div>
+<small>Clear a field name to remove it.</small></fieldset>
+{% if not row.successor_id %}
+<label>Repeat after completion<select name="cadence"><option value="">Never</option>
+{% for period in cadences %}<option {% if row.cadence == period %}selected{% endif %} value="{{ period }}">{{ period|capfirst }}</option>{% endfor %}</select></label>
+{% endif %}
+<label class="wide">GitHub pull request<input name="pull_request" type="url" placeholder="https://github.com/owner/repo/pull/123" value="{{ row.pull_request }}"></label>
+<label><span><input type="checkbox" name="complete" {% if row.complete_on_merge %}checked{% endif %}> Complete on merge</span></label>
+<button>Save</button>
+</form>
+</section>
+</details>
+{% empty %}<p>No matching work items.</p>{% endfor %}
+<footer>
+{% if page > 1 %}<a href="?q={{ q|urlencode }}&scope={{ scope|urlencode }}&page={{ page|add:'-1' }}">← Previous</a>{% endif %}
+<span>Page {{ page }} of {{ pages }}</span>
+{% if page < pages %}<a href="?q={{ q|urlencode }}&scope={{ scope|urlencode }}&page={{ page|add:'1' }}">Next →</a>{% endif %}
+</footer>
+</main>
+</html>

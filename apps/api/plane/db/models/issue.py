@@ -820,3 +820,16 @@ class IssueDescriptionVersion(ProjectBaseModel):
         except Exception as e:
             log_exception(e)
             return False
+
+
+class EngineeringItem(models.Model):
+    """Optional work item data, kept separate from the core work item schema."""
+
+    issue = models.OneToOneField(Issue, primary_key=True, on_delete=models.CASCADE, related_name="engineering")
+    fields = models.JSONField(default=dict)
+    cadence = models.CharField(max_length=12, blank=True, default="")
+    anchor_day = models.PositiveSmallIntegerField(null=True)
+    successor = models.ForeignKey(Issue, null=True, on_delete=models.SET_NULL, related_name="+")
+    pull_request = models.URLField(blank=True, default="")
+    pull_state = models.CharField(max_length=10, blank=True, default="")
+    complete_on_merge = models.BooleanField(default=False)
