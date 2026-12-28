@@ -29,8 +29,8 @@ async def run():
         await client.initialize()
         assert len((await client.list_tools()).tools) == 15
 
-        async def use(name, **kwargs):
-            r = await client.call_tool(name, kwargs)
+        async def use(tool_name, **kwargs):
+            r = await client.call_tool(tool_name, kwargs)
             assert not r.isError, r.content
             return r.structuredContent
 
