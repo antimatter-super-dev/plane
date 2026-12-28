@@ -111,6 +111,7 @@ def test_session_board(item, create_user):
 
 @pytest.mark.skipif(os.getenv("RUN_ENGINEERING_MCP") != "1", reason="Requires the optional uv MCP client")
 def test_local_mcp(item, api_token, live_server):
+    ProjectMember.objects.filter(project=item.project).update(role=20)
     subprocess.run(
         ["uvx", "--from", "uv==0.12.21", "uv", "run", "--script", "../../tools/engineering/smoke.py"],
         check=True,
@@ -200,3 +201,94 @@ def test_discover(item, monkeypatch, api_key_client):
         refresh_engineering()
         config.refresh_from_db()
         assert not config.pull_request
+
+
+def test_planning(item, api_key_client):
+    child = Issue.objects.create(project=item.project, name="Task")
+    other = Issue.objects.create(project=item.project, name="Other")
+
+    def update(row, **patch):
+        return api_key_client.patch(f"{API}{row.pk}/", patch, format="json")
+
+    assert update(item, is_epic=True).status_code == 200
+    assert update(child, epic="DEMO-1", blocked_by=["DEMO-3"]).status_code == 200
+    assert api_key_client.get(f"{API}{item.pk}/").json()["members"][0]["id"] == str(child.pk)
+    assert api_key_client.get(API + "?scope=blocked").json()["results"][0]["key"] == "DEMO-2"
+    assert update(other, blocked_by=["DEMO-2"]).status_code == 400
+    assert update(item, is_epic=False).status_code == 400
+    assert update(child, is_epic=True).status_code == 400
+    assert update(child, blocked_by=["DEMO-2"]).status_code == 400
+    assert update(child, blocked_by=["TEST-1"]).status_code == 400
+    assert update(child, blocked_by=[], epic="").status_code == 200
+    assert update(item, is_epic=False).status_code == 200
+    assert api_key_client.get(API).json()["summary"]["blocked"] == 0
+
+
+def test_rules(item, api_key_client):
+    project = item.project
+    child = Issue.objects.create(project=project, name="Task")
+    EngineeringItem.objects.create(issue=item, is_epic=True)
+    EngineeringItem.objects.create(issue=child, epic=item)
+    url = API + "rules/"
+
+    def post(**values):
+        return api_key_client.post(url, values, format="json")
+
+    spec = {"project_id": str(project.pk), "trigger": "epic_ready", "action": "complete"}
+    assert post(**spec).status_code == 404
+    ProjectMember.objects.filter(project=project).update(role=20)
+    assert post(**{**spec, "trigger": "blocked"}).status_code == 400
+    assert post(**{**spec, "trigger": "merged"}).status_code == 400
+    rule = post(**spec).json()
+    assert not rule["enabled"] and rule["match_count"] == 0
+    child.state = State.objects.get(group="completed")
+    child.save()
+    assert post(**spec).json()["preview"] == ["DEMO-1"]
+    refresh_engineering()
+    item.refresh_from_db()
+    assert item.state.group == "backlog"
+    assert post(rule_id=rule["id"], enabled=True).json()["enabled"]
+    refresh_engineering()
+    item.refresh_from_db()
+    assert item.state.group == "completed"
+    item.state = State.objects.get(group="backlog")
+    item.save()
+    refresh_engineering()
+    item.refresh_from_db()
+    assert item.state.group == "backlog"
+    assert post(rule_id=rule["id"], enabled=False).json()["run_count"] == 1
+
+
+def test_blockers_and_permissions(item, create_user):
+    from plane.db.models.issue import EngineeringRule, IssueRelation
+
+    blocker = Issue.objects.create(project=item.project, name="Blocker")
+    IssueRelation.objects.create(project=item.project, issue=item, related_issue=blocker, relation_type="blocked_by")
+    for trigger, action in [("blocked", "high"), ("cleared", "start")]:
+        EngineeringRule.objects.create(
+            project=item.project, trigger=trigger, action=action, created_by=create_user, enabled=True
+        )
+    refresh_engineering()
+    item.refresh_from_db()
+    assert item.priority == "none"
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    refresh_engineering()
+    item.refresh_from_db()
+    assert item.priority == "high" and item.state.group == "backlog"
+    blocker.state = State.objects.get(group="completed")
+    blocker.save()
+    refresh_engineering()
+    item.refresh_from_db()
+    assert item.state.group == "started"
+
+
+def test_rule_forms(item, create_user, client):
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    client.force_login(create_user)
+    board = API.replace("/v1", "")
+    response = client.post(
+        board + "rules/", {"project_id": str(item.project_id), "trigger": "overdue", "action": "urgent"}, follow=True
+    )
+    assert response.status_code == 200 and b"Enable rule" in response.content
+    response = client.post(board + str(item.pk) + "/", {"graph": "1", "blocked_by": "DEMO-1"})
+    assert response.status_code == 400 and b"different active item" in response.content

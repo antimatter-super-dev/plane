@@ -27,7 +27,7 @@ async def run():
     )
     async with stdio_client(settings) as streams, ClientSession(*streams) as client:
         await client.initialize()
-        assert len((await client.list_tools()).tools) == 5
+        assert len((await client.list_tools()).tools) == 9
 
         async def use(name, **kwargs):
             r = await client.call_tool(name, kwargs)
@@ -39,6 +39,11 @@ async def run():
         await use("set_engineering_fields", item_id=pk, fields={"Region": "West"})
         await use("set_recurrence", item_id=pk, cadence="quarterly")
         await use("track_pull_request", item_id=pk, url="https://github.com/example/demo/pull/42")
+        assert (await use("plan_item", item_id=pk, is_epic=True))["is_epic"]
+        rule = await use("create_automation", project_id=row["project_id"], trigger="overdue", action="high")
+        assert not rule["enabled"]
+        assert (await use("set_automation_enabled", rule_id=rule["id"], enabled=True))["enabled"]
+        assert (await use("automation_rules"))["rules"][0]["id"] == rule["id"]
         item = await use("engineering_item", item_id=pk)
         assert (
             item["fields"]["Region"] == "West"

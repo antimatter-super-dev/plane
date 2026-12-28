@@ -37,6 +37,35 @@ Summary counts cover all accessible projects regardless of the current filter.
   member can see linked PR status. Failed requests are retried on the next scheduled run.
   Check worker logs for rate limits. Direct worker writes do not emit Plane activity events.
 
+## Epics, dependencies and rules
+
+Expand a work item and check Epic to make it a container. On a member, enter its epic key.
+The separate membership field preserves Plane subtask parents. Each member belongs to at most
+one same-project epic. Remove members before demoting an epic. Progress counts visible completed members.
+Use the Epics and Blocked filters or API scopes `epics` and `blocked`.
+
+PATCH the existing item endpoint with `{"is_epic":true}` or
+`{"epic":"DEMO-1","blocked_by":["DEMO-4","DEMO-7"]}`. Omit properties to keep them.
+An empty epic string removes membership. An empty blocker list removes visible same-project
+dependencies. Engineering checks for cycles on writes and preserves unrelated native relations.
+Other Plane clients can also write native relations. A cancelled blocker stays unresolved.
+
+Project admins can preview and enable rules in Automations. GET `rules/` under the Engineering API
+returns rule IDs, the next ten matches and the last five changes. POST a project UUID, trigger
+and action to create a paused rule or return its existing configuration. POST
+`{"rule_id":1,"enabled":true}` to enable it, or false to pause it.
+
+- Conditions are `blocked`, `cleared` (has dependencies, all completed), `overdue` (project local date),
+  `epic_ready` (nonempty and all members completed) and `merged`.
+- Actions are `high`, `urgent`, `start` and `complete`. Priorities only rise. Blocked work cannot
+  advance via rules. Only epic_ready can complete items. PR completion stays opt-in per item.
+- Every ten minutes the worker checks up to 200 eligible open items per rule, including existing matches.
+  Rules run in creation order and recheck the enabling admin's access. A rule acts once per item,
+  even after pause and resume. Action history survives disabling the rule.
+- Migration db.0128_engineering_workflows adds membership, rules and run history. For an application
+  rollback to db.0127 code, retain the schema to keep the history. Reversing 0128 removes those data.
+  Native work item changes and dependency links persist.
+
 ## API and MCP
 
 Use the existing X-API-Key header with `/api/v1/workspaces/<slug>/engineering/`.
@@ -76,7 +105,7 @@ in its environment. For Cloudflare Access, also provide CF_ACCESS_CLIENT_ID and
 CF_ACCESS_CLIENT_SECRET. Keep all credentials outside version control.
 
 Tools are `engineering_dashboard`, `engineering_item`, `set_engineering_fields`,
-`set_recurrence` and `track_pull_request`. An empty cadence or PR URL disables tracking.
+`set_recurrence`, `track_pull_request`, `plan_item`, `automation_rules`, `create_automation` and `set_automation_enabled`. An empty cadence or PR URL disables tracking.
 
 ## Local verification
 

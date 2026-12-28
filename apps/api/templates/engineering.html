@@ -16,24 +16,72 @@ input,select,button{font:inherit;padding:7px 10px;border-radius:6px;border:1px s
 label{display:grid;gap:4px;font-size:14px}button{background:#3749bf;color:white;cursor:pointer}
 .wide{flex:1;min-width:200px}fieldset{width:100%;border:0;padding:0;margin:0}fieldset div{display:flex;gap:8px;margin:5px 0}
 fieldset input{min-width:0;flex:1}fieldset select{width:24%}footer{justify-content:space-between}
+nav a[aria-current]{border-color:#4e61bf;background:#eef2ff}
+progress{accent-color:#168369;max-width:140px;vertical-align:middle}
+.tag{border-radius:5px;padding:2px 7px;font-size:13px;background:#eef1ff;color:#3849a6}
+.warn{background:#fff1dc;color:#904100}
+.rules{padding:18px;border-left:4px solid #5266bc}
+.rules form{margin:10px 0}.rules li{margin:5px 0}
+.graph{padding:12px 0;border-bottom:1px solid #e3e7ee}
+summary{overflow-wrap:anywhere}select{min-width:0}
+@media(max-width:600px){nav a{min-width:38%}label{max-width:100%}summary b{margin:0 4px}}
 </style>
 <main>
 <a href="/{{ slug }}/">← {{ slug }}</a>
 <h1>Engineering</h1>
+{% if error %}<section role="alert"><h2>Changes weren’t saved</h2><p>{{ error }}</p>
+<p>Go back to correct the form or <a href="{% url 'engineering-board' slug %}">return to Engineering</a>.</p></section>
+{% else %}
 <nav>
 <a href="?">Open work<strong>{{ summary.total }}</strong></a>
+<a href="?scope=epics" {% if scope == "epics" %}aria-current="page"{% endif %}>Epics<strong>{{ summary.epics }}</strong></a>
+<a href="?scope=blocked" {% if scope == "blocked" %}aria-current="page"{% endif %}>Blocked<strong>{{ summary.blocked }}</strong></a>
 <a href="?scope=review">Open PRs<strong>{{ summary.review }}</strong></a>
 <a href="?scope=recurring">Recurring<strong>{{ summary.recurring }}</strong></a>
 <a href="?scope=all">All work<strong>{{ summary.all_items }}</strong></a>
 </nav>
+{% if projects %}
+<details class="rules" {% if request.GET.rules %}open{% endif %}>
+<summary><b>Automations</b> {{ rules|length }} rules · Project admins</summary>
+<p>New rules start paused. Review the matches before enabling. Every ten minutes, enabled rules check open items and act once per item.</p>
+<form method="post" action="{% url 'engineering-rules' slug %}">{% csrf_token %}
+<label>Project<select name="project_id">{% for project in projects %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}</select></label>
+<label>When<select name="trigger">{% for id,label in triggers.items %}<option value="{{ id }}">{{ label }}</option>{% endfor %}</select></label>
+<label>Then<select name="action">{% for id,label in actions.items %}<option value="{{ id }}">{{ label }}</option>{% endfor %}</select></label>
+<button>Preview rule</button></form>
+<small>Blocked work can only be prioritized. Only finished epics can be completed by a rule. Set merge completion per item.</small>
+{% for rule in rules %}
+<section><b>{{ rule.project }} · {{ rule.description }}</b> <span class="tag">{% if rule.enabled %}Enabled{% else %}Paused{% endif %}</span>
+<p>{{ rule.match_count }} matches{% if rule.preview %} · {{ rule.preview|join:", " }}{% endif %} · {{ rule.run_count }} changes</p>
+{% for event in rule.recent %}<div>{{ event.item }} · {{ event.before }} → {{ event.after }} · {{ event.at }}</div>{% endfor %}
+<form method="post" action="{% url 'engineering-rules' slug %}">{% csrf_token %}
+<input type="hidden" name="rule_id" value="{{ rule.id }}"><button name="enabled" value="{% if rule.enabled %}false{% else %}true{% endif %}">{% if rule.enabled %}Pause{% else %}Enable{% endif %} rule</button>
+</form></section>
+{% endfor %}</details>
+{% endif %}
 <form><input class="wide" name="q" value="{{ q }}" placeholder="Find a work item or project code" aria-label="Search">
 <input type="hidden" name="scope" value="{{ scope }}"><button>Search</button></form>
 {% for row in results %}
 <details>
-<summary><b>{{ row.key }}</b>{{ row.name }} · <span>{{ row.state }}{% if row.target_date %} · {{ row.target_date }}{% endif %}{% if row.pull_request %} · PR {{ row.pull_state|default:"pending" }}{% endif %}{% if row.cadence %} · {{ row.cadence }}{% endif %}</span></summary>
+<summary><b>{{ row.key }}</b>{{ row.name }}
+{% if row.is_epic %}<span class="tag">Epic · {{ row.completed_count }}/{{ row.members|length }}</span>
+{% if row.members %}<progress value="{{ row.completed_count }}" max="{{ row.members|length }}"></progress>{% endif %}{% endif %}
+{% if row.epic %}<span class="tag">{{ row.epic.key }}</span>{% endif %}
+{% if row.blocked %}<span class="tag warn">Blocked</span>{% endif %} · <span>{{ row.state }}{% if row.target_date %} · {{ row.target_date }}{% endif %}{% if row.pull_request %} · PR {{ row.pull_state|default:"pending" }}{% endif %}{% if row.cadence %} · {{ row.cadence }}{% endif %}</span></summary>
 <section>
 <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.id }}/">Open in {{ row.project }} ↗</a>
 {% if row.pull_request %} · <a href="{{ row.pull_request }}">View pull request ↗</a>{% endif %}
+<div class="graph">
+{% if row.members %}<h3>Epic members</h3>{% for member in row.members %}
+<div>{% if member.done %}✓{% else %}○{% endif %} <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ member.id }}/">{{ member.key }} · {{ member.name }}</a></div>{% endfor %}{% endif %}
+{% if row.blocking %}<p>Blocks {% for child in row.blocking %}<a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ child.id }}/">{{ child.key }}</a> {% endfor %}</p>{% endif %}
+{% if row.blocked_by %}<p>Depends on {% for dep in row.blocked_by %}<a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ dep.id }}/">{{ dep.key }}{% if dep.done %} ✓{% endif %}</a> {% endfor %}</p>{% endif %}
+<form method="post" action="{% url 'engineering-edit' slug row.id %}">{% csrf_token %}
+<label><span><input type="checkbox" name="is_epic" {% if row.is_epic %}checked{% endif %}> Epic</span></label>
+<label>Member of epic<input name="epic" placeholder="Epic key" value="{{ row.epic.key }}"></label>
+<label class="wide">Blocked by<input name="blocked_by" value="{{ row.blocker_keys }}" placeholder="Comma-separated keys"></label>
+<button name="graph" value="1">Save relationships</button>
+</form><small>Use work item keys from this project. Clearing a field removes its links.</small></div>
 <form method="post" action="{% url 'engineering-edit' slug row.id %}">
 {% csrf_token %}
 <fieldset><legend>Custom fields</legend>
@@ -59,5 +107,6 @@ fieldset input{min-width:0;flex:1}fieldset select{width:24%}footer{justify-conte
 <span>Page {{ page }} of {{ pages }}</span>
 {% if page < pages %}<a href="?q={{ q|urlencode }}&scope={{ scope|urlencode }}&page={{ page|add:'1' }}">Next →</a>{% endif %}
 </footer>
+{% endif %}
 </main>
 </html>

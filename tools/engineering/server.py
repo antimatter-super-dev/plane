@@ -33,7 +33,7 @@ def call(method, path="", **kwargs):
 
 @mcp.tool()
 def engineering_dashboard(
-    scope: Literal["open", "all", "recurring", "review"] = "open", q: str = "", page: int = 1
+    scope: Literal["open", "all", "recurring", "review", "epics", "blocked"] = "open", q: str = "", page: int = 1
 ) -> dict[str, Any]:
     """List work across accessible projects. Search by project code or title. Counts cover the workspace."""
     return call("GET", params={"scope": scope, "q": q, "page": page})
@@ -63,6 +63,37 @@ def set_recurrence(
 def track_pull_request(item_id: UUID, url: str, complete_on_merge: bool = False) -> dict[str, Any]:
     """Track one GitHub PR. Empty URL stops polling. Leave completion off for production checks."""
     return call("PATCH", f"{item_id}/", json={"pull_request": url, "complete_on_merge": complete_on_merge})
+
+
+@mcp.tool()
+def plan_item(
+    item_id: UUID, is_epic: bool | None = None, epic: str | None = None, blocked_by: list[str] | None = None
+) -> dict[str, Any]:
+    """Use project keys for epic and blockers. Empty string detaches an epic. Blockers replace the same-project list."""
+    values = {"is_epic": is_epic, "epic": epic, "blocked_by": blocked_by}
+    return call("PATCH", f"{item_id}/", json={k: v for k, v in values.items() if v is not None})
+
+
+@mcp.tool()
+def automation_rules() -> dict[str, Any]:
+    """Show administered project rules, next matches and recent changes."""
+    return call("GET", "rules/")
+
+
+@mcp.tool()
+def create_automation(
+    project_id: UUID,
+    trigger: Literal["blocked", "cleared", "overdue", "epic_ready", "merged"],
+    action: Literal["high", "urgent", "start", "complete"],
+) -> dict[str, Any]:
+    """Create a paused rule or return the existing rule. Check the preview before enabling."""
+    return call("POST", "rules/", json={"project_id": str(project_id), "trigger": trigger, "action": action})
+
+
+@mcp.tool()
+def set_automation_enabled(rule_id: int, enabled: bool) -> dict[str, Any]:
+    """Enable or pause one project rule. Each rule runs at most once per work item."""
+    return call("POST", "rules/", json={"rule_id": rule_id, "enabled": enabled})
 
 
 if __name__ == "__main__":

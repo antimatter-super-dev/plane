@@ -834,3 +834,28 @@ class EngineeringItem(models.Model):
     pull_state = models.CharField(max_length=10, blank=True, default="")
     complete_on_merge = models.BooleanField(default=False)
     discovery_disabled = models.BooleanField(default=False)
+    is_epic = models.BooleanField(default=False, db_default=False)
+    epic = models.ForeignKey(Issue, null=True, on_delete=models.SET_NULL, related_name="engineering_members")
+
+
+class EngineeringRule(models.Model):
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    trigger = models.CharField(max_length=32)
+    action = models.CharField(max_length=32)
+    enabled = models.BooleanField(default=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["project", "trigger", "action"], name="unique_engineering_rule")]
+
+
+class EngineeringRun(models.Model):
+    rule = models.ForeignKey(EngineeringRule, on_delete=models.CASCADE, related_name="runs")
+    issue = models.ForeignKey(Issue, on_delete=models.CASCADE)
+    before = models.CharField(max_length=255)
+    after = models.CharField(max_length=255)
+    applied_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["rule", "issue"], name="unique_engineering_run")]

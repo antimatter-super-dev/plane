@@ -15,7 +15,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from plane.db.models import Issue, IssueLink, Project, State
-from plane.db.models.issue import EngineeringItem
+from plane.db.models.issue import EngineeringItem, EngineeringRule
+from plane.db.engineering import apply_rule, candidates
 from plane.db.models.state import StateGroup
 
 logger = logging.getLogger("plane.worker")
@@ -191,3 +192,11 @@ def refresh_engineering():
             sync_pull(pk, url)
         except Exception:
             logger.exception("Could not refresh pull request for item %s", pk)
+    for rule in EngineeringRule.objects.filter(
+        enabled=True, project__archived_at=None, project__deleted_at=None
+    ).order_by("pk"):
+        try:
+            for pk in candidates(rule).order_by("pk").values_list("pk", flat=True)[:200]:
+                apply_rule(rule.pk, pk)
+        except Exception:
+            logger.exception("Could not evaluate engineering rule %s", rule.pk)
