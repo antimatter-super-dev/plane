@@ -25,13 +25,22 @@ progress{accent-color:#168369;max-width:140px;vertical-align:middle}
 .graph{padding:12px 0;border-bottom:1px solid #e3e7ee}
 summary{overflow-wrap:anywhere}select{min-width:0}
 @media(max-width:600px){nav a{min-width:38%}label{max-width:100%}summary b{margin:0 4px}}
+.tabs{display:flex;gap:20px;border-bottom:1px solid #dce1ea;margin:20px 0}
+.tabs a{padding:8px 0;color:#536177}.tabs .active{color:#344dbe;border-bottom:3px solid;font-weight:600}
+{% block styles %}{% endblock %}
 </style>
 <main>
 <a href="/{{ slug }}/">← {{ slug }}</a>
 <h1>Engineering</h1>
+<div class="tabs">
+<a href="{% url 'engineering-board' slug %}" {% if not section %}class="active"{% endif %}>Work items</a>
+<a href="{% url 'planning-roadmap' slug %}" {% if section == "roadmap" %}class="active"{% endif %}>Roadmap</a>
+<a href="{% url 'planning-agents' slug %}" {% if section == "agents" %}class="active"{% endif %}>Agents</a>
+</div>
 {% if error %}<section role="alert"><h2>Changes weren’t saved</h2><p>{{ error }}</p>
 <p>Go back to correct the form or <a href="{% url 'engineering-board' slug %}">return to Engineering</a>.</p></section>
 {% else %}
+{% block panel %}
 <nav>
 <a href="?">Open work<strong>{{ summary.total }}</strong></a>
 <a href="?scope=epics" {% if scope == "epics" %}aria-current="page"{% endif %}>Epics<strong>{{ summary.epics }}</strong></a>
@@ -64,6 +73,8 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 {% for row in results %}
 <details>
 <summary><b>{{ row.key }}</b>{{ row.name }}
+{% if row.milestone %}<span class="tag">{{ row.milestone.name }}</span>{% endif %}
+{% if row.session %}<span class="tag">{{ row.session.agent }} · {{ row.session.status }}</span>{% endif %}
 {% if row.is_epic %}<span class="tag">Epic · {{ row.completed_count }}/{{ row.members|length }}</span>
 {% if row.members %}<progress value="{{ row.completed_count }}" max="{{ row.members|length }}"></progress>{% endif %}{% endif %}
 {% if row.epic %}<span class="tag">{{ row.epic.key }}</span>{% endif %}
@@ -71,6 +82,20 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <section>
 <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.id }}/">Open in {{ row.project }} ↗</a>
 {% if row.pull_request %} · <a href="{{ row.pull_request }}">View pull request ↗</a>{% endif %}
+{% if row.options or row.milestone %}
+<form method="post" action="{% url 'planning-assign' slug %}">{% csrf_token %}
+<input type="hidden" name="item_id" value="{{ row.id }}">
+<label class="wide">Milestone<select name="milestone_id"><option value="">No milestone</option>
+{% for option in row.options %}<option value="{{ option.id }}" {% if row.milestone.id == option.id %}selected{% endif %}>{{ option.name }} · {{ option.target_date }}</option>{% endfor %}</select></label>
+<button>Save milestone</button></form>{% endif %}
+{% if row.session %}<p><a href="{% url 'planning-agents' slug %}">{{ row.session.agent }} · View active sessions →</a></p>
+{% elif row.claimable %}
+<form method="post" action="{% url 'planning-agents' slug %}">{% csrf_token %}
+<input type="hidden" name="item_id" value="{{ row.id }}">
+<label>Agent<input name="agent" maxlength="80" required placeholder="Codex or Claude"></label>
+<label class="wide">Branch<input name="branch" maxlength="255"></label>
+<label>Session reference<input name="reference" maxlength="255"></label><button>Claim work</button>
+</form>{% endif %}
 <div class="graph">
 {% if row.members %}<h3>Epic members</h3>{% for member in row.members %}
 <div>{% if member.done %}✓{% else %}○{% endif %} <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ member.id }}/">{{ member.key }} · {{ member.name }}</a></div>{% endfor %}{% endif %}
@@ -107,6 +132,7 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <span>Page {{ page }} of {{ pages }}</span>
 {% if page < pages %}<a href="?q={{ q|urlencode }}&scope={{ scope|urlencode }}&page={{ page|add:'1' }}">Next →</a>{% endif %}
 </footer>
+{% endblock %}
 {% endif %}
 </main>
 </html>

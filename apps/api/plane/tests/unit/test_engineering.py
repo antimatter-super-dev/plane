@@ -19,6 +19,16 @@ PR = "https://github.com/example/demo/pull/42"
 
 
 @pytest.fixture
+def api_token(api_token):
+    # Isolate per-key rate limits, including across repeated runs against the same Redis.
+    from uuid import uuid4
+
+    api_token.token = uuid4().hex
+    api_token.save(update_fields=["token"])
+    return api_token
+
+
+@pytest.fixture
 def item(db, workspace, create_user):
     project = Project.objects.create(workspace=workspace, name="Demo", identifier="DEMO")
     ProjectMember.objects.create(project=project, member=create_user, role=15)
@@ -292,3 +302,120 @@ def test_rule_forms(item, create_user, client):
     assert response.status_code == 200 and b"Enable rule" in response.content
     response = client.post(board + str(item.pk) + "/", {"graph": "1", "blocked_by": "DEMO-1"})
     assert response.status_code == 400 and b"different active item" in response.content
+
+
+def test_milestones(item, api_key_client, workspace, create_user):
+    p = item.project
+    spec = {"name": "Release", "project_id": str(p.pk), "start_date": "2027-01-03", "target_date": "2027-01-09"}
+
+    def create(**kwargs):
+        return api_key_client.post(API + "milestones/", {**spec, **kwargs}, format="json")
+
+    assert create().status_code == 404
+    ProjectMember.objects.filter(project=p).update(role=20)
+    assert create(target_date="2027-01-02").status_code == 400
+    m = create().json()
+    assert create().status_code == 400
+    other = Project.objects.create(workspace=workspace, name="Other", identifier="OTHER")
+    ProjectMember.objects.create(project=other, member=create_user, role=20)
+    n = create(project_id=str(other.pk)).json()
+
+    def attach(pk):
+        return api_key_client.post(API + "assign/", {"item_id": str(item.id), "milestone_id": pk}, format="json")
+
+    assert attach(n["id"]).status_code == 404
+    assert attach(m["id"]).status_code == 200
+    url = API + "roadmap/?start=2027-01-05&end=2027-02-01"
+    r = api_key_client.get(url).json()["rows"]
+    assert len(r) == 2 and r[0]["members"][0]["key"] == "DEMO-1" and r[0]["left"] == 0
+    ProjectMember.objects.filter(project=other).update(is_active=False)
+    assert len(api_key_client.get(url).json()["rows"]) == 1
+    assert create(milestone_id=m["id"], archived=True).status_code == 200
+    assert api_key_client.get(url).json()["rows"] == []
+    assert attach(None).status_code == 200
+    assert attach(m["id"]).status_code == 404
+
+
+def test_agent_claim(item, api_key_client):
+    def post(**kwargs):
+        return api_key_client.post(API + "agents/", {"item_id": str(item.pk), **kwargs}, format="json")
+
+    claim = post(agent="Codex", branch="feature/one").json()
+    assert not api_key_client.get(f"{API}{item.pk}/").json()["claimable"]
+    assert post(agent="Claude").status_code == 400
+    assert post(session_id=claim["id"], status="needs_input").status_code == 400
+    assert post(session_id=claim["id"], status="needs_input", summary="Choose rollout").status_code == 200
+    assert api_key_client.get(API + "agents/?scope=needs_input").json()["total"] == 1
+    assert post(session_id=claim["id"], status="finished", verification="tests passed").status_code == 200
+    assert post(agent="Claude").status_code == 200
+    assert post(session_id=claim["id"], status="released").status_code == 400
+    assert api_key_client.get(API + "agents/?scope=history").json()["results"][0]["verification"] == "tests passed"
+    item.refresh_from_db()
+    assert item.state.group == "started"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_agents(item, create_user):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from django.db import connections
+    from rest_framework.exceptions import ValidationError
+    from plane.api.views.planning import session_change
+
+    gate = Barrier(2)
+    slug = item.workspace.slug
+
+    def claim(name):
+        try:
+            gate.wait(timeout=10)
+            session_change(create_user, slug, {"agent": name, "item_id": str(item.pk)})
+            return True
+        except ValidationError:
+            return False
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(claim, ["Codex", "Claude"])) == [False, True]
+    assert item.engineering_sessions.count() == 1
+
+
+def test_planning_forms(item, client, create_user):
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    client.force_login(create_user)
+    board = API.replace("/v1", "")
+    assert b"New milestone" in client.get(board + "roadmap/").content
+    data = {
+        "project_id": str(item.project_id),
+        "name": "Pilot",
+        "start_date": "2027-02-01",
+        "target_date": "2027-03-01",
+    }
+    response = client.post(board + "milestones/", data, follow=True)
+    assert response.status_code == 200 and b"Pilot" in response.content
+    pk = response.context["rows"][0]["id"]
+    r = client.post(board + "assign/", {"item_id": str(item.pk), "milestone_id": str(pk)}, follow=True)
+    assert r.status_code == 200 and b"Pilot" in r.content
+    assert client.post(board + "assign/", {"item_id": str(item.pk), "milestone_id": ""}).status_code == 302
+    assert client.post(board + "agents/", {"item_id": str(item.pk), "agent": "Codex"}, follow=True).status_code == 200
+    assert b"Update session" in client.get(board + "agents/").content
+
+
+def test_session_owner(item, api_key_client, workspace):
+    from plane.db.models import User
+    from plane.db.models.issue import EngineeringSession
+
+    other = User.objects.create(email="another@example.org", username="another")
+    session = EngineeringSession.objects.create(issue=item, project=item.project, agent="Other", owner=other)
+
+    def post(status):
+        return api_key_client.post(
+            API + "agents/", {"item_id": str(item.pk), "session_id": str(session.pk), "status": status}, format="json"
+        )
+
+    assert post("released").status_code == 403
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    assert post("finished").status_code == 403
+    assert post("released").status_code == 200
+    ProjectMember.objects.filter(project=item.project).update(is_active=False)
+    assert api_key_client.get(API + "agents/?scope=history").json()["total"] == 0

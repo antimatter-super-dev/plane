@@ -835,6 +835,7 @@ class EngineeringItem(models.Model):
     complete_on_merge = models.BooleanField(default=False)
     discovery_disabled = models.BooleanField(default=False)
     is_epic = models.BooleanField(default=False, db_default=False)
+    milestone = models.ForeignKey("EngineeringMilestone", null=True, on_delete=models.SET_NULL, related_name="members")
     epic = models.ForeignKey(Issue, null=True, on_delete=models.SET_NULL, related_name="engineering_members")
 
 
@@ -859,3 +860,41 @@ class EngineeringRun(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["rule", "issue"], name="unique_engineering_run")]
+
+
+class EngineeringMilestone(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    name = models.CharField(max_length=120)
+    start_date = models.DateField()
+    target_date = models.DateField()
+    archived = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(target_date__gte=models.F("start_date")), name="engineering_dates_ordered"
+            ),
+            models.UniqueConstraint(fields=["project", "name"], name="engineering_milestone_name"),
+        ]
+
+
+class EngineeringSession(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    issue = models.ForeignKey(Issue, on_delete=models.CASCADE, related_name="engineering_sessions")
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    agent = models.CharField(max_length=80)
+    branch = models.CharField(max_length=255, blank=True)
+    reference = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=20, default="working")
+    summary = models.TextField(blank=True)
+    verification = models.TextField(blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    ended_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["issue"], condition=Q(ended_at=None), name="engineering_one_active_session")
+        ]

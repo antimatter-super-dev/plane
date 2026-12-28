@@ -15,6 +15,8 @@ from drf_spectacular.views import (
 
 from plane.api.views.engineering import Board, BoardRules, DashboardAPI, EngineeringAPI, RulesAPI
 
+from plane.api.views.planning import PlanningAPI, PlanningBoard
+
 handler404 = "plane.app.views.error_404.custom_404_view"
 
 urlpatterns = [
@@ -35,6 +37,23 @@ urlpatterns = [
     path("auth/", include("plane.authentication.urls")),
     path("", include("plane.web.urls")),
 ]
+
+for section, methods in {
+    "roadmap": ["get"],
+    "milestones": ["post"],
+    "assign": ["post"],
+    "agents": ["get", "post"],
+}.items():
+    for prefix, view in [("api", PlanningBoard), ("api/v1", PlanningAPI)]:
+        urlpatterns.insert(
+            0,
+            path(
+                f"{prefix}/workspaces/<slug:slug>/engineering/{section}/",
+                view.as_view(http_method_names=methods),
+                {"section": section},
+                name=("planning-" if view == PlanningBoard else "planning-api-") + section,
+            ),
+        )
 
 if settings.ENABLE_DRF_SPECTACULAR:
     urlpatterns += [

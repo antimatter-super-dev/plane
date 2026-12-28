@@ -27,7 +27,7 @@ async def run():
     )
     async with stdio_client(settings) as streams, ClientSession(*streams) as client:
         await client.initialize()
-        assert len((await client.list_tools()).tools) == 9
+        assert len((await client.list_tools()).tools) == 15
 
         async def use(name, **kwargs):
             r = await client.call_tool(name, kwargs)
@@ -44,6 +44,18 @@ async def run():
         assert not rule["enabled"]
         assert (await use("set_automation_enabled", rule_id=rule["id"], enabled=True))["enabled"]
         assert (await use("automation_rules"))["rules"][0]["id"] == rule["id"]
+        milestone = await use(
+            "save_milestone",
+            project_id=row["project_id"],
+            name="Pilot",
+            start_date="2027-01-01",
+            target_date="2027-03-01",
+        )
+        await use("assign_milestone", item_id=pk, milestone_id=milestone["id"])
+        assert (await use("roadmap", start="2027-02-01"))["rows"][0]["members"][0]["id"] == pk
+        claim = await use("claim_work", item_id=pk, agent="Smoke")
+        assert (await use("agent_sessions"))["results"][0]["id"] == claim["id"]
+        assert (await use("update_session", item_id=pk, session_id=claim["id"], status="finished"))["ended_at"]
         item = await use("engineering_item", item_id=pk)
         assert (
             item["fields"]["Region"] == "West"

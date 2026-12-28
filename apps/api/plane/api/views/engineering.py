@@ -6,7 +6,7 @@ import math
 
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, Exists, OuterRef
 from django.urls import reverse
 from django.shortcuts import get_object_or_404, redirect, render
 from rest_framework import serializers
@@ -17,20 +17,32 @@ from rest_framework.views import APIView
 from plane.api.views.base import BaseAPIView
 from plane.app.permissions import ROLE
 from plane.bgtasks.engineering import CADENCES, PR
-from plane.db.models import Issue, ProjectMember, WorkspaceMember
-from plane.db.models.issue import EngineeringItem, EngineeringRule
+from plane.db.models import Issue, Project, ProjectMember, WorkspaceMember
+from plane.db.models.issue import EngineeringItem, EngineeringRule, EngineeringMilestone, EngineeringSession
 from plane.db.engineering import TRIGGERS, ACTIONS, annotated, candidates, describe, edit_graph, key, managed_projects
 
 
-def accessible(user, slug):
+def visible_projects(user, slug):
     workspaces = WorkspaceMember.objects.filter(
         member=user, workspace__slug=slug, is_active=True, role__gte=ROLE.MEMBER.value, workspace__deleted_at=None
     ).values("workspace_id")
     projects = ProjectMember.objects.filter(
         member=user, workspace_id__in=workspaces, is_active=True, role__gte=ROLE.MEMBER.value, project__deleted_at=None
     ).values("project_id")
-    return annotated(Issue.issue_objects.filter(project_id__in=projects, workspace_id__in=workspaces)).select_related(
-        "state", "project", "engineering"
+    return Project.objects.filter(pk__in=projects, workspace_id__in=workspaces, archived_at=None)
+
+
+def accessible(user, slug):
+    return (
+        annotated(Issue.issue_objects.filter(project__in=visible_projects(user, slug), workspace__slug=slug))
+        .annotate(
+            claimed=Exists(
+                EngineeringSession.objects.filter(
+                    issue_id=OuterRef("pk"), project_id=OuterRef("project_id"), ended_at=None
+                )
+            )
+        )
+        .select_related("state", "project", "engineering", "engineering__milestone")
     )
 
 
@@ -91,7 +103,14 @@ class Graph(serializers.Serializer):
 
 def serialize(item, graph=None):
     config = getattr(item, "engineering", None) or EngineeringItem()
+    milestone = config.milestone
     return {
+        "milestone": {"id": milestone.id, "name": milestone.name, "archived": milestone.archived}
+        if milestone and milestone.project_id == item.project_id
+        else None,
+        "claimable": bool(
+            item.state and item.state.group not in ("completed", "cancelled") and not item.blocked and not item.claimed
+        ),
         "id": item.id,
         "key": f"{item.project.identifier}-{item.sequence_id}",
         "project": item.project.name,
@@ -199,7 +218,17 @@ class BoardSession(APIView):
 class Board(BoardSession):
     def get(self, request, slug):
         result = dashboard(request.user, slug, request.GET)
+        item_ids = [row["id"] for row in result["results"]]
+        active = {s.issue_id: s for s in EngineeringSession.objects.filter(issue_id__in=item_ids, ended_at=None)}
+        milestones = list(
+            EngineeringMilestone.objects.filter(
+                project__in=visible_projects(request.user, slug), archived=False
+            ).order_by("target_date")
+        )
         for row in result["results"]:
+            session = active.get(row["id"])
+            row["session"] = session if session and session.project_id == row["project_id"] else None
+            row["options"] = [m for m in milestones if m.project_id == row["project_id"]]
             row["blocker_keys"] = ", ".join(b["key"] for b in row["blocked_by"])
             row["pairs"] = [
                 (name, val["type"], val["value"]) if isinstance(val, dict) else (name, "text", val)

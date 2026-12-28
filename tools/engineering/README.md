@@ -66,6 +66,38 @@ and action to create a paused rule or return its existing configuration. POST
   rollback to db.0127 code, retain the schema to keep the history. Reversing 0128 removes those data.
   Native work item changes and dependency links persist.
 
+## Milestones and roadmap
+
+Open Roadmap in Engineering. Project admins can create, reschedule, archive and restore milestones.
+Use Work items to attach one milestone from the same project or clear the assignment. Archiving keeps
+membership. The roadmap groups visible milestones and unassigned work with target dates by project.
+It opens on a 90-day window starting on the first of this month. Choose any inclusive interval up to
+732 days. The pink marker denotes today. Counts reflect accessible items. A nonempty milestone is
+complete when every member is complete. Cancelled members do not count as completed.
+
+Within the Engineering API, GET `roadmap/` accepts start, end, project_id and archived. POST
+`milestones/` with project_id, name, start_date and target_date, plus milestone_id for edits and
+archived for archiving. POST `assign/` with item_id and milestone_id (null to detach).
+MCP equivalents are `roadmap`, `save_milestone` and `assign_milestone`.
+
+## Agent sessions
+
+Claim work from a work item or through `claim_work`. Plane records a named session and moves eligible
+backlog or unstarted work to a started state when available. A row lock and a database constraint
+prevent duplicate active claims. Existing human assignees are preserved. No process is launched.
+Only the owning Plane account can update a session. Agent names are descriptive labels. Agents sharing
+one API key act as the same user. Project admins can release abandoned claims. Sessions older than
+24 hours without an update are flagged and remain reserved until explicitly finished or released.
+
+GET `agents/` accepts scope (active, working, review, needs_input or history), item_id and page.
+POST item_id and agent to claim, then item_id and session_id to update. Optional fields are branch,
+reference, summary, verification and status. Include the decision needed in summary for needs_input.
+Finished and released sessions move to history without changing the work item to Done. Use
+`agent_sessions` and `update_session` over MCP. Keep credentials out of notes and session references.
+
+Migration db.0129_engineering_planning adds a nullable milestone reference, milestones and sessions.
+Retain it when reverting the application to 0128 code to preserve planning and session records.
+
 ## API and MCP
 
 Use the existing X-API-Key header with `/api/v1/workspaces/<slug>/engineering/`.
@@ -104,7 +136,7 @@ the repository root. Provide PLANE_BASE_URL (origin), PLANE_WORKSPACE (slug) and
 in its environment. For Cloudflare Access, also provide CF_ACCESS_CLIENT_ID and
 CF_ACCESS_CLIENT_SECRET. Keep all credentials outside version control.
 
-Tools are `engineering_dashboard`, `engineering_item`, `set_engineering_fields`,
+The other tools are `engineering_dashboard`, `engineering_item`, `set_engineering_fields`,
 `set_recurrence`, `track_pull_request`, `plan_item`, `automation_rules`, `create_automation` and `set_automation_enabled`. An empty cadence or PR URL disables tracking.
 
 ## Local verification

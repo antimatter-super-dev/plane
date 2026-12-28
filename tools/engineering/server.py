@@ -8,6 +8,7 @@
 
 import os
 from typing import Any, Literal
+from datetime import date
 from urllib.parse import quote
 from uuid import UUID
 
@@ -94,6 +95,89 @@ def create_automation(
 def set_automation_enabled(rule_id: int, enabled: bool) -> dict[str, Any]:
     """Enable or pause one project rule. Each rule runs at most once per work item."""
     return call("POST", "rules/", json={"rule_id": rule_id, "enabled": enabled})
+
+
+@mcp.tool()
+def roadmap(
+    start: date | None = None, end: date | None = None, project_id: UUID | None = None, archived: bool = False
+) -> dict[str, Any]:
+    """Read cross-project milestones and dated work. Default range is 90 days from the first of this month."""
+    params = {"start": start, "end": end, "project_id": project_id, "archived": int(archived)}
+    return call("GET", "roadmap/", params={k: str(v) for k, v in params.items() if v is not None})
+
+
+@mcp.tool()
+def save_milestone(
+    project_id: UUID,
+    name: str,
+    start_date: date,
+    target_date: date,
+    milestone_id: UUID | None = None,
+    archived: bool = False,
+) -> dict[str, Any]:
+    """Create a milestone, or replace its details by ID. Project admins only."""
+    data = {
+        "project_id": str(project_id),
+        "name": name,
+        "start_date": str(start_date),
+        "target_date": str(target_date),
+        "archived": archived,
+    }
+    if milestone_id:
+        data["milestone_id"] = str(milestone_id)
+    return call("POST", "milestones/", json=data)
+
+
+@mcp.tool()
+def assign_milestone(item_id: UUID, milestone_id: UUID | None) -> dict[str, Any]:
+    """Assign one same-project milestone, or pass null to detach."""
+    return call(
+        "POST", "assign/", json={"item_id": str(item_id), "milestone_id": str(milestone_id) if milestone_id else None}
+    )
+
+
+@mcp.tool()
+def agent_sessions(
+    scope: Literal["active", "history", "needs_input", "working", "review"] = "active",
+    item_id: UUID | None = None,
+    page: int = 1,
+) -> dict[str, Any]:
+    """List session claims, review requests, decisions needed or history for accessible work."""
+    params = {"scope": scope, "page": page}
+    if item_id:
+        params["item_id"] = str(item_id)
+    return call("GET", "agents/", params=params)
+
+
+@mcp.tool()
+def claim_work(item_id: UUID, agent: str, branch: str = "", reference: str = "") -> dict[str, Any]:
+    """Claim open unblocked work and move it to started. Keep the returned session ID for updates."""
+    return call(
+        "POST", "agents/", json={"item_id": str(item_id), "agent": agent, "branch": branch, "reference": reference}
+    )
+
+
+@mcp.tool()
+def update_session(
+    item_id: UUID,
+    session_id: UUID,
+    status: Literal["working", "review", "needs_input", "finished", "released"],
+    summary: str | None = None,
+    verification: str | None = None,
+    branch: str | None = None,
+    reference: str | None = None,
+) -> dict[str, Any]:
+    """Update your claim. Finished or released frees the item without completing it. Admins may release claims."""
+    data = {
+        "item_id": str(item_id),
+        "session_id": str(session_id),
+        "status": status,
+        "summary": summary,
+        "verification": verification,
+        "branch": branch,
+        "reference": reference,
+    }
+    return call("POST", "agents/", json={k: v for k, v in data.items() if v is not None})
 
 
 if __name__ == "__main__":

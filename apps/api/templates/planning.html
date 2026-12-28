@@ -1,0 +1,86 @@
+{% extends "engineering.html" %}
+{% load l10n %}
+{% block styles %}
+h2{font-size:15px;letter-spacing:.05em;margin:24px 0 8px}h3{margin:0}
+.axis,.entry{display:grid;grid-template-columns:minmax(180px,34%) 1fr;gap:14px;align-items:center}
+.axis{margin:24px 14px 8px;color:#586176;font-size:13px}.ticks{display:flex;justify-content:space-between}
+.track{position:relative;height:26px;overflow:hidden;background:repeating-linear-gradient(90deg,#e1e6f0 0 1px,transparent 1px 25%),#f4f6fa;border-radius:6px}
+.bar{position:absolute;top:5px;bottom:5px;border-radius:5px;min-width:5px;background:#97a4c3}
+.milestone{background:#475cca}.done{background:#178565}.risk{background:#bd5d19}
+.entry small{display:block}.entry b{margin:0;overflow-wrap:anywhere}
+.agent{background:white;border-radius:10px;border:1px solid #dfe3eb;padding:18px;margin-bottom:12px;overflow-wrap:anywhere}
+.agent p{white-space:pre-wrap}.agent label{flex:1;min-width:160px}
+textarea{font:inherit;border:1px solid #d6dbe5;border-radius:6px;padding:8px;resize:vertical;width:100%}
+.agent label.notes{flex-basis:100%}form label{min-width:0}
+@media(max-width:620px){.axis,.entry{grid-template-columns:1fr}.axis>span{display:none}}
+{% endblock %}
+{% block panel %}
+{% if section == "roadmap" %}
+<form>
+<label class="wide">Project<select name="project_id"><option value="">All projects</option>
+{% for p in projects %}<option value="{{ p.pk }}" {% if project_filter == p.pk|stringformat:"s" %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+<label>From<input name="start" type="date" required value="{{ start|date:'Y-m-d' }}"></label>
+<label>Through<input name="end" type="date" required value="{{ end|date:'Y-m-d' }}"></label>
+<label><span><input name="archived" type="checkbox" value="1" {% if archived %}checked{% endif %}> Archived only</span></label><button>Apply</button>
+</form>
+{% if managed %}
+<details class="rules"><summary><b>+ New milestone</b></summary>
+<form method="post" action="{% url 'planning-milestones' slug %}">{% csrf_token %}
+<label>Project<select name="project_id">{% for p in managed %}<option value="{{ p.id }}" {% if project_filter == p.id|stringformat:"s" %}selected{% endif %}>{{ p.identifier }}</option>{% endfor %}</select></label>
+<label class="wide">Milestone<input name="name" required maxlength="120"></label>
+<label>Start<input type="date" name="start_date" required value="{{ start|date:'Y-m-d' }}"></label>
+<label>Target<input type="date" name="target_date" required value="{{ end|date:'Y-m-d' }}"></label><button>Create</button>
+</form><small>Assign existing work from the Work items tab. Each item can belong to one milestone.</small>
+</details>{% endif %}
+<div class="axis"><span>{{ rows|length }} entries · {{ days }} days{% if today_pct != None %} · <span style="color:#b62445">Today</span>{% endif %}</span><div class="ticks">{% for tick in ticks %}<span>{{ tick|date:"M j" }}</span>{% endfor %}</div></div>
+{% for row in rows %}
+{% ifchanged row.project %}<h2>{{ row.project }}</h2>{% endifchanged %}
+<details><summary class="entry">
+<div><b>{% if row.key %}{{ row.key }} · {% endif %}{{ row.name }}</b>
+<small>{{ row.start_date|date:"M j" }} – {{ row.target_date|date:"M j, Y" }} · {{ row.status }}</small>
+{% if row.kind == "milestone" %}<small>{{ row.done }} / {{ row.members|length }} complete · {{ row.blocked }} blocked</small>{% endif %}</div>
+<div class="track"><div class="bar {{ row.kind }} {% if row.status == 'Complete' %}done{% elif row.blocked or row.status == 'Overdue' %}risk{% endif %}" style="left:{{ row.left|unlocalize }}%;width:{{ row.width|unlocalize }}%"></div>{% if today_pct != None %}<i title="Today" style="position:absolute;top:0;bottom:0;border-left:2px solid #d13d60;left:{{ today_pct|unlocalize }}%"></i>{% endif %}</div>
+</summary>
+<section>
+{% if row.kind == "item" %}<a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.id }}/">Open {{ row.key }} ↗</a>
+{% else %}
+{% for member in row.members %}<p>{% if member.done %}✓{% else %}○{% endif %} <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ member.id }}/">{{ member.key }} · {{ member.name }}</a>{% if member.blocked %} · Blocked{% endif %}</p>
+{% empty %}<p>No work assigned yet.</p>{% endfor %}
+{% if row.editable %}
+<form method="post" action="{% url 'planning-milestones' slug %}">{% csrf_token %}
+<input type="hidden" name="project_id" value="{{ row.project_id }}"><input type="hidden" name="milestone_id" value="{{ row.id }}">
+<label class="wide">Name<input name="name" maxlength="120" value="{{ row.name }}" required></label>
+<label>Start<input type="date" name="start_date" required value="{{ row.start_date|date:'Y-m-d' }}"></label>
+<label>Target<input type="date" name="target_date" required value="{{ row.target_date|date:'Y-m-d' }}"></label>
+<label><span><input type="checkbox" name="archived" {% if archived %}checked{% endif %}> Archived</span></label><button>Save</button></form>
+{% endif %}{% endif %}</section></details>
+{% empty %}<p>No milestones or dated work in this window. Adjust the dates or create a milestone.</p>{% endfor %}
+{% else %}
+<div class="tabs"><a href="?scope=active">Active</a><a href="?scope=needs_input">Needs input</a><a href="?scope=review">Review</a><a href="?scope=history">History</a></div>
+<p>{{ total }} sessions · {{ scope }}. Claim an unblocked item from <a href="{% url 'engineering-board' slug %}">Work items</a>.</p>
+{% for row in results %}
+<article class="agent"><h3>{{ row.agent }} · <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.item_id }}/">{{ row.key }} {{ row.name }}</a></h3>
+<p><span class="tag">{{ row.status }}</span> Updated {{ row.updated_at }}{% if row.stale %} <span class="tag warn">No update in 24 hours</span>{% endif %}</p>
+{% if row.pull_request %}<a href="{{ row.pull_request }}">Pull request ↗</a>{% endif %}
+{% if row.mine and not row.ended_at %}
+<form method="post" action="{% url 'planning-agents' slug %}">{% csrf_token %}
+<input type="hidden" name="item_id" value="{{ row.item_id }}"><input type="hidden" name="session_id" value="{{ row.id }}">
+<label>Branch<input name="branch" value="{{ row.branch }}" maxlength="255"></label>
+<label>Session reference<input name="reference" value="{{ row.reference }}" maxlength="255"></label>
+<label>Status<select name="status">{% for key,label in statuses.items %}<option value="{{ key }}" {% if key == row.status %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="notes">Summary or decision needed<textarea name="summary" maxlength="2000">{{ row.summary }}</textarea></label>
+<label class="notes">Verification<textarea name="verification" maxlength="2000">{{ row.verification }}</textarea></label>
+<button>Update session</button><small>Finished and released sessions free the claim. Work item completion is separate.</small>
+</form>
+{% else %}
+<p>{{ row.branch }} · {{ row.reference }}</p><p>{{ row.summary }}</p><p>{{ row.verification }}</p>
+{% if row.admin and not row.ended_at %}
+<form method="post" action="{% url 'planning-agents' slug %}">{% csrf_token %}
+<input type="hidden" name="item_id" value="{{ row.item_id }}"><input type="hidden" name="session_id" value="{{ row.id }}">
+<button name="status" value="released">Release claim</button></form>{% endif %}
+{% endif %}</article>
+{% empty %}<p>No matching sessions.</p>{% endfor %}
+<footer>{% if page > 1 %}<a href="?scope={{ scope|urlencode }}&page={{ page|add:'-1' }}">← Previous</a>{% endif %}
+{% if page < pages %}<a href="?scope={{ scope|urlencode }}&page={{ page|add:'1' }}">Next →</a>{% endif %}</footer>
+{% endif %}
+{% endblock %}
