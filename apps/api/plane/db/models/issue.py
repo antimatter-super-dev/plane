@@ -833,3 +833,4 @@ class EngineeringItem(models.Model):
     pull_request = models.URLField(blank=True, default="")
     pull_state = models.CharField(max_length=10, blank=True, default="")
     complete_on_merge = models.BooleanField(default=False)
+    discovery_disabled = models.BooleanField(default=False)

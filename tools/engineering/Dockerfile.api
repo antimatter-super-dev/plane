@@ -1,0 +1,8 @@
+FROM makeplane/plane-backend:v1.5.3@sha256:089694ff9a074367a621fcf535d5b855b8a15d03cdac77fd3ff0c50a44030f6a
+COPY plane/api/views/engineering.py /code/plane/api/views/
+COPY plane/bgtasks/engineering.py /code/plane/bgtasks/
+COPY plane/db/migrations/0126_engineering_item.py plane/db/migrations/0127_engineering_discovery.py /code/plane/db/migrations/
+COPY plane/db/models/issue.py /code/plane/db/models/
+COPY plane/settings/common.py /code/plane/settings/
+COPY plane/celery.py plane/urls.py /code/plane/
+COPY templates/engineering.html /code/templates/

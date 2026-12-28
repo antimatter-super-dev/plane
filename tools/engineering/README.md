@@ -1,30 +1,35 @@
 # Engineering dashboard for Plane Community v1.5.3
 
-This branch extends the Django API and Celery worker. The web frontend can stay on v1.5.3.
+This branch extends the Django API and Celery worker. The web build adds an Engineering link in the workspace sidebar.
 Test on a separate instance with a database backup before upgrading. Build the API, migrator,
 worker and beat from the same revision, run migrations, then start those services. Migration
-`db.0126_engineering_item` adds one table. Reversing it deletes the extension's data.
+`db.0126_engineering_item` adds one table. Migration `db.0127_engineering_discovery` records manual opt-outs. Reversing both deletes the extension's data.
 Regular work items, links and state changes made by the worker remain in Plane.
 
 Sign in to Plane and visit `/api/workspaces/<slug>/engineering/` directly. Active members and
 admins of both the workspace and project can read and edit. Expand a row to edit settings.
-The page lives outside the main navigation. Search by project identifier or title.
+The sidebar link opens the same server-rendered page. Search by project identifier or title.
 Summary counts cover all accessible projects regardless of the current filter.
 
 ## Work item settings
 
-- Store up to 32 named text fields per item. Saving replaces the whole field map.
+- Store up to 32 named fields per item. Saving replaces the whole field map.
 - Set a daily, weekly, monthly, quarterly or yearly cadence. Every ten minutes the worker
   checks for completed recurring items. It creates a single successor in a backlog or
   unstarted state and transfers the cadence. It copies the title, description, priority,
-  labels and text fields. Assignments, modules, links and comments stay on the original.
+  labels and custom fields. Assignments, modules, links and comments stay on the original.
   Dates advance from the target date, skipping missed intervals in the project timezone.
   Without a target date, the first run uses the current local date as the anchor.
 - Paste a GitHub PR URL. Every ten minutes the worker checks GitHub and adds a Plane link
   after a successful lookup. An open PR moves backlog and unstarted items to a started
   state. Enable completion before merge detection to move the item to a completed state
   on merge. Cancelled items stay cancelled. Unlinking stops polling and keeps link history.
-  Only one PR is tracked at a time. There is no repository discovery or inbound webhook.
+  Only one PR is tracked at a time. There is no inbound webhook.
+- Set `PLANE_GITHUB_REPO_<KEY>` and `PLANE_GITHUB_DISCOVER_<KEY>=1` on the worker to
+  scan open PR titles and same-repository branch names for a project key like DEMO-42.
+  Discovery skips conflicting matches, fork branches, completed or cancelled items and
+  existing links in the engineering settings. Unlinking opts that item out. Discovery
+  never enables automatic completion. It skips repositories with over 500 open PRs.
 - Public PRs use anonymous GitHub requests by default. For private repositories, set
   `PLANE_GITHUB_REPO_<KEY>` to `owner/repo` and `PLANE_GITHUB_TOKEN_<KEY>` to a read-only
   pull request token in the worker environment. KEY is the uppercase project UUID with
@@ -40,12 +45,30 @@ Append `<item-uuid>/` to GET one item or PATCH a subset of its settings.
 
 ```json
 {
-  "fields": {"Environment": "Staging"},
+  "fields": { "Environment": "Staging", "Estimate": { "type": "number", "value": 3.5 } },
   "cadence": "monthly",
   "pull_request": "https://github.com/example/demo/pull/42",
   "complete_on_merge": false
 }
 ```
+
+Strings are text fields. Typed values use a type and value pair. Supported types are
+number, boolean, date (YYYY-MM-DD) and url (HTTP or HTTPS).
+
+## Build the images
+
+From the repository root, use the pinned pnpm version and run the following commands.
+The Dockerfiles overlay the fork changes on their matching v1.5.3 runtime images.
+Review the API copy list when adding backend files or updating upstream.
+
+```sh
+pnpm --filter web... install --frozen-lockfile
+VITE_ADMIN_BASE_PATH=/god-mode VITE_SPACE_BASE_PATH=/spaces VITE_LIVE_BASE_PATH=/live pnpm turbo run build --filter=web
+docker buildx build --platform=linux/amd64 --load -f tools/engineering/Dockerfile.api -t plane-api:stage apps/api
+docker buildx build --platform=linux/amd64 --load -f tools/engineering/Dockerfile.web -t plane-web:stage apps/web/build/client
+```
+
+## MCP setup
 
 For an additional stdio MCP server run `uv run --script tools/engineering/server.py` from
 the repository root. Provide PLANE_BASE_URL (origin), PLANE_WORKSPACE (slug) and PLANE_API_KEY

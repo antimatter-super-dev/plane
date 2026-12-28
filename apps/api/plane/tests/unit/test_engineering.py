@@ -141,3 +141,62 @@ def test_private_token_is_scoped(item, monkeypatch):
     assert not IssueLink.objects.exists()
     item.refresh_from_db()
     assert item.state.group == "backlog"
+
+
+def test_typed_fields(item, api_key_client):
+    url = f"{API}{item.pk}/"
+    fields = {
+        "Legacy": "text",
+        "Estimate": {"type": "number", "value": 3.5},
+        "Live": {"type": "boolean", "value": False},
+        "Due": {"type": "date", "value": "2028-02-29"},
+        "Reference": {"type": "url", "value": "https://example.org"},
+    }
+    assert api_key_client.patch(url, {"fields": fields}, format="json").json()["fields"] == fields
+    for kind, value in [
+        ("date", "2027-02-29"),
+        ("number", "NaN"),
+        ("boolean", "maybe"),
+        ("url", "file:///tmp"),
+        ("other", "x"),
+    ]:
+        data = {"fields": {"test": {"type": kind, "value": value}}}
+        assert api_key_client.patch(url, data, format="json").status_code == 400
+    assert api_key_client.get(url).json()["fields"] == fields
+
+
+def test_discover(item, monkeypatch, api_key_client):
+    key = str(item.project_id).replace("-", "_").upper()
+    monkeypatch.setenv(f"PLANE_GITHUB_REPO_{key}", "example/demo")
+    monkeypatch.setenv(f"PLANE_GITHUB_DISCOVER_{key}", "1")
+
+    def pull(title, number=42, repo="example/demo"):
+        return {"title": title, "number": number, "head": {"ref": "topic", "repo": {"full_name": repo}}}
+
+    listing = Mock(status_code=200, links={})
+    detail = Mock(status_code=200)
+    detail.json.return_value = {"merged": False, "state": "open"}
+    with patch(
+        "plane.bgtasks.engineering.requests.get",
+        side_effect=lambda url, **kw: listing if url.endswith("/pulls") else detail,
+    ):
+        for rows in [
+            [pull("DEMO-10")],
+            [pull("DEMO-1", repo="fork/demo")],
+            [pull("DEMO-1 DEMO-2")],
+            [pull("DEMO-1"), pull("DEMO-1", 43)],
+        ]:
+            listing.json.return_value = rows
+            refresh_engineering()
+            assert not EngineeringItem.objects.exists()
+        pr = pull("Fix")
+        pr["head"]["ref"] = "feature/demo-1-work"
+        listing.json.return_value = [pr]
+        refresh_engineering()
+        config = EngineeringItem.objects.get()
+        assert config.pull_request == PR and not config.complete_on_merge
+        assert config.pull_state == "open"
+        assert api_key_client.patch(f"{API}{item.pk}/", {"pull_request": ""}, format="json").status_code == 200
+        refresh_engineering()
+        config.refresh_from_db()
+        assert not config.pull_request

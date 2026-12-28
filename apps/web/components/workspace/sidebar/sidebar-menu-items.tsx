@@ -7,9 +7,12 @@
 import React, { useMemo } from "react";
 import { observer } from "mobx-react";
 import { Collapsible } from "@makeplane/propel/components/collapsible";
-import { MoreHorizontalOutline } from "@makeplane/propel/icons";
+import { useParams } from "next/navigation";
+import { DashboardsOutline, MoreHorizontalOutline } from "@makeplane/propel/icons";
 // plane imports
 import {
+  EUserPermissions,
+  EUserPermissionsLevel,
   WORKSPACE_SIDEBAR_DYNAMIC_NAVIGATION_ITEMS_LINKS,
   WORKSPACE_SIDEBAR_STATIC_NAVIGATION_ITEMS,
   WORKSPACE_SIDEBAR_STATIC_NAVIGATION_ITEMS_LINKS,
@@ -18,8 +21,9 @@ import {
 import { useTranslation } from "@plane/i18n";
 // components
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
-import { ListItemButton } from "@makeplane/propel/elements/list";
+import { ListItemButton, ListItemLink } from "@makeplane/propel/elements/list";
 // store hooks
+import { useUserPermissions } from "@/hooks/store/user";
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import useLocalStorage from "@/hooks/use-local-storage";
 import {
@@ -29,6 +33,15 @@ import {
 import { SidebarItemBase } from "./sidebar-item";
 
 export const SidebarMenuItems = observer(function SidebarMenuItems() {
+  const { workspaceSlug } = useParams();
+  const { allowPermissions } = useUserPermissions();
+  const canViewEngineering =
+    workspaceSlug &&
+    allowPermissions(
+      [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+      EUserPermissionsLevel.WORKSPACE,
+      workspaceSlug.toString()
+    );
   // routers
   const { setValue: toggleWorkspaceMenu, storedValue: isWorkspaceMenuOpen } = useLocalStorage<boolean>(
     "is_workspace_menu_open",
@@ -116,6 +129,14 @@ export const SidebarMenuItems = observer(function SidebarMenuItems() {
             // oxlint-disable-next-line react/no-array-index-key
             <SidebarItemBase key={`dynamic_${_index}`} item={item} />
           ))}
+          {canViewEngineering && (
+            <ListItem density="comfortable">
+              <ListItemLink href={`/api/workspaces/${encodeURIComponent(workspaceSlug.toString())}/engineering/`}>
+                <DashboardsOutline className="size-4 flex-shrink-0" />
+                <ListItemLabel>{t("engineering_dashboard")}</ListItemLabel>
+              </ListItemLink>
+            </ListItem>
+          )}
           <ListItem density="comfortable">
             <ListItemButton
               type="button"

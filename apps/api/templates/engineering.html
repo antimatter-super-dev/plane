@@ -15,7 +15,7 @@ summary b{margin:0 12px;color:#3948a1}section{padding:12px;border-top:1px solid 
 input,select,button{font:inherit;padding:7px 10px;border-radius:6px;border:1px solid #d6dbe5;max-width:100%}
 label{display:grid;gap:4px;font-size:14px}button{background:#3749bf;color:white;cursor:pointer}
 .wide{flex:1;min-width:200px}fieldset{width:100%;border:0;padding:0;margin:0}fieldset div{display:flex;gap:8px;margin:5px 0}
-fieldset input{width:48%}footer{justify-content:space-between}
+fieldset input{min-width:0;flex:1}fieldset select{width:24%}footer{justify-content:space-between}
 </style>
 <main>
 <a href="/{{ slug }}/">← {{ slug }}</a>
@@ -37,11 +37,11 @@ fieldset input{width:48%}footer{justify-content:space-between}
 <form method="post" action="{% url 'engineering-edit' slug row.id %}">
 {% csrf_token %}
 <fieldset><legend>Custom fields</legend>
-{% for name,value in row.pairs %}
-<div><input aria-label="Field name" name="name" value="{{ name }}" maxlength="64"><input aria-label="Value" name="value" value="{{ value }}" maxlength="512"></div>
+{% for name,kind,value in row.pairs %}
+<div><input aria-label="Field name" name="name" value="{{ name }}" maxlength="64"><select aria-label="Field type" name="kind">{% for option in field_types %}<option value="{{ option }}" {% if option == kind %}selected{% endif %}>{{ option|capfirst }}</option>{% endfor %}</select><input aria-label="Value" name="value" value="{{ value }}" maxlength="512"></div>
 {% endfor %}
-<div><input name="name" maxlength="64" placeholder="New field" aria-label="New field"><input name="value" maxlength="512" placeholder="Value" aria-label="New value"></div>
-<small>Clear a field name to remove it.</small></fieldset>
+<div><input name="name" maxlength="64" placeholder="New field" aria-label="New field"><select name="kind" aria-label="New field type">{% for option in field_types %}<option value="{{ option }}">{{ option|capfirst }}</option>{% endfor %}</select><input name="value" maxlength="512" placeholder="Value" aria-label="New value"></div>
+<small>Use YYYY-MM-DD for dates and true or false for booleans. Clear a field name to remove it.</small></fieldset>
 {% if not row.successor_id %}
 <label>Repeat after completion<select name="cadence"><option value="">Never</option>
 {% for period in cadences %}<option {% if row.cadence == period %}selected{% endif %} value="{{ period }}">{{ period|capfirst }}</option>{% endfor %}</select></label>
@@ -54,6 +54,7 @@ fieldset input{width:48%}footer{justify-content:space-between}
 </details>
 {% empty %}<p>No matching work items.</p>{% endfor %}
 <footer>
+<a href="https://github.com/antimatter-super-dev/plane/tree/feat/community-tools">Source code</a>
 {% if page > 1 %}<a href="?q={{ q|urlencode }}&scope={{ scope|urlencode }}&page={{ page|add:'-1' }}">← Previous</a>{% endif %}
 <span>Page {{ page }} of {{ pages }}</span>
 {% if page < pages %}<a href="?q={{ q|urlencode }}&scope={{ scope|urlencode }}&page={{ page|add:'1' }}">Next →</a>{% endif %}

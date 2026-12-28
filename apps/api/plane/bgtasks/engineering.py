@@ -14,7 +14,7 @@ from celery import shared_task
 from django.db import transaction
 from django.utils import timezone
 
-from plane.db.models import Issue, IssueLink, State
+from plane.db.models import Issue, IssueLink, Project, State
 from plane.db.models.issue import EngineeringItem
 from plane.db.models.state import StateGroup
 
@@ -71,9 +71,7 @@ def repeat_item(pk):
     config.save(update_fields=["successor", "cadence"])
 
 
-def sync_pull(pk, url):
-    repo, number = PR.fullmatch(url).groups()
-    project_id = Issue.issue_objects.values_list("project_id", flat=True).get(pk=pk)
+def github_headers(project_id, repo):
     # Private credentials are usable only for the explicitly mapped project and repository.
     key = str(project_id).replace("-", "_").upper()
     headers = {}
@@ -81,6 +79,60 @@ def sync_pull(pk, url):
         token = os.getenv(f"PLANE_GITHUB_TOKEN_{key}")
         if token:
             headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def discover_pulls(project, repo):
+    """Only accept unambiguous references from branches in the configured repository."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", repo):
+        return
+    pattern = re.compile(rf"(?<![a-z0-9]){re.escape(project.identifier)}-([1-9][0-9]{{0,8}})(?![a-z0-9])", re.I)
+    matches = {}
+    for page in range(1, 6):
+        response = requests.get(
+            f"https://api.github.com/repos/{repo}/pulls",
+            params={"state": "open", "per_page": 100, "page": page},
+            headers=github_headers(project.id, repo),
+            timeout=10,
+            allow_redirects=False,
+        )
+        if response.status_code != 200:
+            logger.warning("GitHub discovery returned %s for project %s", response.status_code, project.id)
+            return
+        for pr in response.json():
+            head = pr["head"]
+            if (head.get("repo") or {}).get("full_name", "").lower() != repo.lower():
+                continue
+            refs = set(pattern.findall(f"{pr['title']} {head['ref']}"))
+            if len(refs) == 1:
+                matches.setdefault(int(refs.pop()), set()).add(int(pr["number"]))
+        if "next" not in response.links:
+            break
+    else:
+        # Never choose a PR from an incomplete set.
+        return
+    for seq, numbers in matches.items():
+        if len(numbers) != 1:
+            continue
+        with transaction.atomic():
+            item = (
+                Issue.issue_objects.select_for_update(of=("self",))
+                .filter(project=project, sequence_id=seq, state__group__in=["backlog", "unstarted", "started"])
+                .first()
+            )
+            if not item:
+                continue
+            config, _ = EngineeringItem.objects.get_or_create(issue=item)
+            if not config.pull_request and not config.discovery_disabled:
+                config.pull_request = f"https://github.com/{repo}/pull/{numbers.pop()}"
+                config.complete_on_merge = False
+                config.save(update_fields=["pull_request", "complete_on_merge"])
+
+
+def sync_pull(pk, url):
+    repo, number = PR.fullmatch(url).groups()
+    project_id = Issue.issue_objects.values_list("project_id", flat=True).get(pk=pk)
+    headers = github_headers(project_id, repo)
     response = requests.get(
         f"https://api.github.com/repos/{repo}/pulls/{number}", headers=headers, timeout=10, allow_redirects=False
     )
@@ -118,6 +170,14 @@ def sync_pull(pk, url):
 
 @shared_task
 def refresh_engineering():
+    for project in Project.objects.filter(archived_at=None, workspace__deleted_at=None):
+        key = str(project.pk).replace("-", "_").upper()
+        repo = os.getenv(f"PLANE_GITHUB_REPO_{key}")
+        if repo and os.getenv(f"PLANE_GITHUB_DISCOVER_{key}") == "1":
+            try:
+                discover_pulls(project, repo)
+            except Exception:
+                logger.exception("Could not discover pull requests for project %s", project.pk)
     active = EngineeringItem.objects.filter(issue_id__in=Issue.issue_objects.values("pk"))
     for pk in (
         active.filter(issue__state__group="completed", successor=None).exclude(cadence="").values_list("pk", flat=True)

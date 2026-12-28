@@ -46,8 +46,8 @@ def engineering_item(item_id: UUID) -> dict[str, Any]:
 
 
 @mcp.tool()
-def set_engineering_fields(item_id: UUID, fields: dict[str, str]) -> dict[str, Any]:
-    """Replace all text fields. Read first to preserve existing values. Use {} to clear."""
+def set_engineering_fields(item_id: UUID, fields: dict[str, str | dict[str, Any]]) -> dict[str, Any]:
+    """Replace fields with strings or {type, value} for number, date, boolean or url. Read first."""
     return call("PATCH", f"{item_id}/", json={"fields": fields})
 
 

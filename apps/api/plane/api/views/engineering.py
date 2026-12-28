@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+import math
+
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Q
@@ -30,8 +32,40 @@ def accessible(user, slug):
     )
 
 
+FIELD_TYPES = ("text", "number", "date", "boolean", "url")
+
+
+class FieldValue(serializers.Field):
+    def to_representation(self, value):
+        return value
+
+    def to_internal_value(self, data):
+        if isinstance(data, str):
+            return serializers.CharField(max_length=512, allow_blank=True).run_validation(data)
+        if not isinstance(data, dict) or set(data) != {"type", "value"} or data["type"] not in FIELD_TYPES:
+            raise serializers.ValidationError("Choose a valid field type and value.")
+        kind, value = data["type"], data["value"]
+        if kind == "text":
+            return serializers.CharField(max_length=512, allow_blank=True).run_validation(value)
+        if kind == "number":
+            if isinstance(value, bool):
+                raise serializers.ValidationError("Enter a number.")
+            value = serializers.FloatField().run_validation(value)
+            if not math.isfinite(value):
+                raise serializers.ValidationError("Enter a finite number.")
+        elif kind == "boolean":
+            value = serializers.BooleanField().run_validation(value)
+        elif kind == "date":
+            value = serializers.DateField(input_formats=["%Y-%m-%d"]).run_validation(value).isoformat()
+        elif kind == "url":
+            value = serializers.URLField(max_length=512).run_validation(value)
+            if not value.startswith(("https://", "http://")):
+                raise serializers.ValidationError("Use an HTTP or HTTPS URL.")
+        return {"type": kind, "value": value}
+
+
 class Settings(serializers.Serializer):
-    fields = serializers.DictField(child=serializers.CharField(max_length=512, allow_blank=True), required=False)
+    fields = serializers.DictField(child=FieldValue(), required=False)
     cadence = serializers.ChoiceField(choices=CADENCES, allow_blank=True, required=False)
     pull_request = serializers.CharField(max_length=200, allow_blank=True, required=False)
     complete_on_merge = serializers.BooleanField(required=False)
@@ -76,6 +110,7 @@ def change(user, slug, pk, data):
     if "cadence" in values and values["cadence"] != config.cadence:
         config.anchor_day = item.target_date.day if item.target_date else None
     if values.get("pull_request", config.pull_request) != config.pull_request:
+        config.discovery_disabled = not values["pull_request"]
         config.pull_state = ""
         config.complete_on_merge = False
     for key, value in values.items():
@@ -132,7 +167,10 @@ class Board(APIView):
     def get(self, request, slug):
         result = dashboard(request.user, slug, request.GET)
         for row in result["results"]:
-            row["pairs"] = list(row["fields"].items())
+            row["pairs"] = [
+                (name, val["type"], val["value"]) if isinstance(val, dict) else (name, "text", val)
+                for name, val in row["fields"].items()
+            ]
         return render(
             request,
             "engineering.html",
@@ -140,6 +178,7 @@ class Board(APIView):
                 **result,
                 "slug": slug,
                 "cadences": CADENCES,
+                "field_types": FIELD_TYPES,
                 "q": request.GET.get("q", ""),
                 "scope": request.GET.get("scope", ""),
             },
@@ -148,7 +187,10 @@ class Board(APIView):
     def post(self, request, slug, pk):
         names = request.POST.getlist("name")
         values = request.POST.getlist("value")
-        fields = {k.strip(): v for k, v in zip(names, values) if k.strip()}
+        kinds = request.POST.getlist("kind") or ["text"] * len(names)
+        if not len(names) == len(values) == len(kinds):
+            raise serializers.ValidationError("Each field needs a name, type and value.")
+        fields = {k.strip(): {"type": kind, "value": v} for k, kind, v in zip(names, kinds, values) if k.strip()}
         if len(fields) != sum(bool(k.strip()) for k in names):
             raise serializers.ValidationError("Field names must be unique.")
         change(
