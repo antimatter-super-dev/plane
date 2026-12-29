@@ -1,0 +1,46 @@
+{% extends "engineering.html" %}
+{% block styles %}
+.desk{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.desk a,.pin{border-radius:7px;padding:6px 10px}
+.desk a[aria-current]{background:#243773;color:white}.pin{background:#e9edfa;display:inline-flex;align-items:center;margin:0}
+.pin button{border:0;background:none;padding:0;color:#56618c}.surface{background:white;border:1px solid #dee4ee;border-radius:12px;padding:18px;margin:14px 0;overflow:auto}
+.line{display:grid;grid-template-columns:minmax(130px,1fr) 120px 3fr auto;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid #edf0f6;overflow-wrap:anywhere}
+.line:last-child{border:none}.line:hover{background:#f6f8ff}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.metrics .surface{margin:0}table{border-collapse:collapse;width:100%}th,td{padding:9px;text-align:left;vertical-align:top;border-bottom:1px solid #e7eaf2}td a{display:block;font-size:13px}th{font-size:13px;color:#566176}td.over{background:#fff1dc;color:#863800}
+.meter{display:grid;grid-template-columns:70px 1fr 40px;gap:12px;align-items:center;margin:12px 0}.meter progress{max-width:none;width:100%;accent-color:#4b57bd}.desk h2{margin-right:auto}
+@media(max-width:650px){.line{grid-template-columns:1fr 1fr}.line span:nth-child(3){grid-column:1/-1}.surface{padding:10px}}
+{% endblock %}
+{% block panel %}
+<div class="desk">{% for k,v,url in tabs %}<a href="?{{ url }}" {% if tab == k %}aria-current="page"{% endif %}>{{ v }}</a>{% endfor %}</div>
+<div class="desk"><h2>{{ title }}</h2><small>{{ today|date:"l, M j" }}</small></div>
+<div class="desk">{% for name,url in views %}<form class="pin" method="post">{% csrf_token %}<a href="?{{ url }}">{{ name }}</a><input type="hidden" name="name" value="{{ name }}"><button name="action" value="remove" aria-label="Remove {{ name }}">×</button></form>{% endfor %}</div>
+{% if tab == 'kits' %}
+<p>Each template adds three labeled epics and matching two-week milestones. Blocked and overdue workflows start paused. Applying the same template again preserves existing work and dates.</p>
+{% for name,steps in kits.items %}<div class="surface"><b>{{ name }}</b><p>{{ steps|join:" → " }}</p>
+{% if admins %}<form method="post">{% csrf_token %}<input type="hidden" name="kit" value="{{ name }}">
+<label>Admin project<select name="project" required><option value="">Select project</option>{% for p in admins %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>
+<label>First day<input name="start" type="date" required value="{{ today|date:'Y-m-d' }}"></label><button name="action" value="apply">Apply template</button></form>{% else %}Project admin access required.{% endif %}</div>{% endfor %}
+{% else %}
+<form method="get"><input name="tab" value="{{ tab }}" type="hidden">
+{% if tab == 'find' %}<label class="wide">Search across projects<input type="search" name="q" value="{{ f.q }}" maxlength="150" placeholder="Key, text, comment, milestone or version" required></label>{% endif %}
+<label>Project<select name="project"><option value="">All projects</option>{% for p in projects %}<option value="{{ p.id }}" {% if f.project == p.id|stringformat:"s" %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+<label>Scope<select name="scope">{% for k,v in scopes.items %}<option value="{{ k }}" {% if f.scope == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label>Priority<select name="priority"><option value="">Any</option>{% for p in priorities %}<option {% if f.priority == p %}selected{% endif %} value="{{ p }}">{{ p|title }}</option>{% endfor %}</select></label>
+{% if tab == 'load' %}<label>Items per day<input type="number" min="1" max="100" name="capacity" value="{{ f.capacity }}"></label>{% endif %}
+<button>{% if tab == 'find' %}Search{% else %}Apply{% endif %}</button><a href="?tab={{ tab }}">Reset</a></form>
+<details><summary>Save this view</summary><form method="post">{% csrf_token %}{% for k,v in f.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}<input required name="name" aria-label="View name" placeholder="View name" maxlength="80"><button name="action" value="save">Save applied filters</button></form><small>Private to you. Reuse a name to update its filters.</small></details>
+{% if tab == 'reports' %}
+<p>Last 28 days · excludes epics</p><div class="metrics"><div class="surface">Completed<strong>{{ throughput }}</strong>
+{% for day,count in weeks %}<div class="meter">{{ day|date:"M j" }}<progress value="{{ count }}" max="{{ peak }}"></progress>{{ count }}</div>{% endfor %}<small>Seven-day totals by week starting date</small></div>
+<div class="surface">Median cycle time<strong>{% if samples %}{{ cycle }} days{% else %}—{% endif %}</strong><small>First recorded transition into a started state through completion · {{ samples }} measured</small></div>
+<div class="surface">Current queues<table><tr><th>State</th><th>Open</th><th>Blocked</th></tr>{% for s,n,b in queues %}<tr><td>{{ s }}</td><td>{{ n }}</td><td>{{ b }}</td></tr>{% endfor %}</table></div></div>
+{% elif tab == 'load' %}
+<p>Seven days · each open task counts once per assignee per scheduled day. Started tasks without an end date span the week. Undated backlog and epics are excluded.</p>
+<div class="surface"><table><tr><th>Assignee</th>{% for day in days %}<th>{{ day|date:"D j" }}</th>{% endfor %}<th>Free at peak</th></tr>
+{% for owner,week,free in loads %}<tr><th>{{ owner.display_name|default:"Unassigned" }}</th>{% for tasks in week %}<td {% if owner and tasks|length > f.capacity %}class="over"{% endif %}>{{ tasks|length }}{% for i in tasks %}<a href="/{{ slug }}/projects/{{ i.project_id }}/issues/{{ i.pk }}/" title="{{ i.name }}">{{ i.project.identifier }}-{{ i.sequence_id }}</a>{% endfor %}</td>{% endfor %}<td>{% if owner %}{{ free }}{% else %}—{% endif %}</td></tr>{% empty %}<tr><td colspan="9">No scheduled tasks in this week.</td></tr>{% endfor %}</table></div>
+{% else %}
+{% if tab == "history" %}<small>Latest 300 work item events · {{ request.user.user_timezone }}</small>{% endif %}
+<div class="surface">{% for row in page %}<a class="line" href="{{ row.3 }}"><span class="tag">{{ row.0 }}</span><b>{{ row.1 }}</b><span>{{ row.2 }}</span><small>{% if tab == 'history' %}{{ row.4|date:"M j H:i" }}{% else %}{{ row.4|date:"M j" }}{% endif %}</small></a>
+{% empty %}{% if tab == 'find' and not f.q %}Enter a search term.{% else %}No matching work. Try a different project or scope.{% endif %}{% endfor %}</div>
+{% if page.has_other_pages %}<footer>{% if page.has_previous %}<a href="?{{ query }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}{{ page.number }} / {{ page.paginator.num_pages }}{% if page.has_next %}<a href="?{{ query }}&page={{ page.next_page_number }}">Next</a>{% endif %}</footer>{% endif %}
+{% endif %}{% endif %}
+{% endblock %}

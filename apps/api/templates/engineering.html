@@ -39,6 +39,7 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <a href="/{{ slug }}/">← {{ slug }}</a>
 <h1>Engineering</h1>
 <div class="tabs">
+<a href="{% url 'insights' slug %}" {% if section == "insights" %}class="active"{% endif %}>My Day & insights</a>
 <a href="{% url 'engineering-board' slug %}" {% if not section %}class="active"{% endif %}>Work items</a>
 <a href="{% url 'planning-roadmap' slug %}" {% if section == "roadmap" %}class="active"{% endif %}>Roadmap</a>
 <a href="{% url 'planning-agents' slug %}" {% if section == "agents" %}class="active"{% endif %}>Agents</a>
@@ -91,6 +92,7 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <section>
 <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.id }}/">Open in {{ row.project }} ↗</a>
 {% if row.pull_request %} · <a href="{{ row.pull_request }}">View pull request ↗</a>{% endif %}
+{% for build in row.checks %}<p><span class="tag {% if build.status == 'failure' or build.status == 'error' %}warn{% endif %}">{{ build.status }}</span> <a href="{{ build.url }}">{% if build.kind == 'deployment_status' %}Deployment · {% endif %}{{ build.name }}</a> <small>{{ build.sha }} · {{ build.observed }}</small></p>{% endfor %}
 {% if row.options or row.milestone %}
 <form method="post" action="{% url 'planning-assign' slug %}">{% csrf_token %}
 <input type="hidden" name="item_id" value="{{ row.id }}">

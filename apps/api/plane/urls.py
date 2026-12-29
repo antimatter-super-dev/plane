@@ -15,12 +15,14 @@ from drf_spectacular.views import (
 
 from plane.api.views.engineering import Board, BoardRules, DashboardAPI, EngineeringAPI, RulesAPI
 
+from plane.api.views.insights import Insights
 from plane.api.views.github_events import github_event
 from plane.api.views.planning import PlanningAPI, PlanningBoard
 
 handler404 = "plane.app.views.error_404.custom_404_view"
 
 urlpatterns = [
+    path("api/workspaces/<slug:slug>/engineering/insights/", Insights.as_view(), name="insights"),
     path("api/engineering/github/", github_event),
     path("api/workspaces/<slug:slug>/engineering/rules/", BoardRules.as_view(), name="engineering-rules"),
     path("api/v1/workspaces/<slug:slug>/engineering/rules/", RulesAPI.as_view()),

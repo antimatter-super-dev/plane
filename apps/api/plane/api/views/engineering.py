@@ -18,7 +18,14 @@ from plane.api.views.base import BaseAPIView
 from plane.app.permissions import ROLE
 from plane.bgtasks.engineering import CADENCES, PR
 from plane.db.models import Issue, Project, ProjectMember, WorkspaceMember
-from plane.db.models.issue import EngineeringItem, EngineeringRule, EngineeringMilestone, EngineeringSession
+from plane.db.models.issue import (
+    EngineeringBuild,
+    EngineeringEvent,
+    EngineeringItem,
+    EngineeringRule,
+    EngineeringMilestone,
+    EngineeringSession,
+)
 from plane.db.engineering import TRIGGERS, ACTIONS, annotated, candidates, describe, edit_graph, key, managed_projects
 
 
@@ -150,6 +157,11 @@ def change(user, slug, pk, data):
     if config.complete_on_merge and not config.pull_request:
         raise serializers.ValidationError("Choose a pull request before enabling merge completion.")
     config.save()
+    changed = sorted(set(values) | set(graph.validated_data))
+    if changed:
+        EngineeringEvent.objects.create(
+            project=item.project, issue=item, actor=user, source="User", summary="Edited " + ", ".join(changed)
+        )
     item.engineering = config
     return serialize(item)
 
@@ -180,9 +192,32 @@ def dashboard(user, slug, params):
         items = items.exclude(state__group__in=["completed", "cancelled"])
     page = Paginator(items.order_by("target_date", "-updated_at", "id"), 50).get_page(params.get("page", 1))
     graph = describe(list(page))
+    rows = [serialize(item, graph[item.pk]) for item in page]
+    builds = (
+        EngineeringBuild.objects.filter(
+            project_id__in={r["project_id"] for r in rows},
+            pull_request__in={r["pull_request"] for r in rows if r["pull_request"]},
+        )
+        .exclude(kind="revision")
+        .order_by("-observed")
+    )
+    by_pr = {}
+    for build in builds:
+        by_pr.setdefault((build.project_id, build.pull_request), []).append(
+            dict(
+                name=build.name,
+                status=build.status,
+                url=build.url,
+                kind=build.kind,
+                sha=build.sha[:8],
+                observed=build.observed,
+            )
+        )
+    for row in rows:
+        row["checks"] = by_pr.get((row["project_id"], row["pull_request"]), [])
     return {
         "summary": summary,
-        "results": [serialize(item, graph[item.pk]) for item in page],
+        "results": rows,
         "page": page.number,
         "pages": page.paginator.num_pages,
     }

@@ -190,3 +190,26 @@ and outcome. This records deployment history without triggering external deploym
 
 Use delivery_view to read sprints, time or releases. Write through manage_sprint, record_time,
 manage_release and edit_workflow. The browser pages are under the Engineering navigation.
+
+## My Day and insights
+
+Migration 0132 adds private saved views, build results and work item events. Open
+`/api/workspaces/<slug>/engineering/insights/` in an authenticated session. Filter by
+project, assignment or priority before saving a named view. Filters recheck membership
+on each visit. Search includes item keys, titles, descriptions, comments, milestones
+and release versions. My Day uses the account timezone and includes open pull requests,
+agent reviews, input requests, blocked work, approaching deadlines and work in progress.
+
+Reports group the last 28 days into four weeks. Cycle time requires a recorded transition
+into a started state. Workload counts scheduled open tasks per assignee, including
+overdue work today. Capacity is a per-view planning assumption. Both exclude epics.
+The audit log combines the latest 300 visible native work item activities, rule runs,
+template actions, item settings changes and agent transitions. It is an operational
+history, not a compliance archive. Project admins can apply a launch, pilot or operations
+template to an existing project. New workflows stay paused. Reapplying preserves dates.
+
+Subscribe signed private repository hooks to pull_request, check_run, workflow_run and
+deployment_status. The board shows checks under linked work items. Incoming PR events
+associate head and merge commits with the PR. Deployments require a matching commit.
+Only new events are collected. The webhook does not request GitHub credentials, run
+jobs, or trigger deployments. Leave migration 0132 applied when rolling back the overlay.

@@ -974,3 +974,38 @@ class EngineeringDeployment(models.Model):
     deployed_at = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=16)
     author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+
+
+class EngineeringView(models.Model):
+    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=80)
+    filters = models.JSONField(default=dict)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["workspace", "owner", "name"], name="engineering_view_name")]
+
+
+class EngineeringBuild(models.Model):
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    pull_request = models.URLField()
+    sha = models.CharField(max_length=64)
+    kind = models.CharField(max_length=24)
+    name = models.CharField(max_length=160)
+    status = models.CharField(max_length=40)
+    url = models.URLField(max_length=500, blank=True)
+    observed = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["project", "pull_request", "kind", "name"], name="engineering_check")
+        ]
+
+
+class EngineeringEvent(models.Model):
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    issue = models.ForeignKey("db.Issue", null=True, on_delete=models.CASCADE)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    source = models.CharField(max_length=24)
+    summary = models.CharField(max_length=300)
+    occurred = models.DateTimeField(auto_now_add=True, db_index=True)

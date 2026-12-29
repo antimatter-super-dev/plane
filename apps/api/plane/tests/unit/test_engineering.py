@@ -616,3 +616,118 @@ def test_delivery_pages(item, client, create_user):
         response = client.get(API.replace("/v1", "") + view)
         assert response.status_code == 200
         assert b"Workflows" in response.content
+
+
+def test_insights(item, client, create_user):
+    from plane.db.models.issue import (
+        IssueComment,
+        EngineeringView,
+        EngineeringMilestone,
+        EngineeringRelease,
+        IssueAssignee,
+    )
+
+    client.force_login(create_user)
+    url = API.replace("/v1", "") + "insights/"
+    pid = str(item.project_id)
+    IssueAssignee.objects.create(project=item.project, issue=item, assignee=create_user)
+    IssueComment.objects.create(
+        project=item.project, issue=item, actor=create_user, comment_html="<p>Unique audit note</p>"
+    )
+    kit = dict(action="apply", project=pid, kit="Pilot", start="2027-01-01")
+    assert client.post(url, kit).status_code == 404
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    for _ in range(2):
+        assert client.post(url, kit).status_code == 302
+    assert EngineeringItem.objects.filter(is_epic=True).count() == 3
+    assert EngineeringMilestone.objects.count() == 3
+    EngineeringRelease.objects.create(
+        project=item.project, version="Unique version", milestone=EngineeringMilestone.objects.first()
+    )
+    for tab in ["today", "reports", "load", "kits", "history", "find"]:
+        response = client.get(url, dict(tab=tab, project=pid))
+        assert response.status_code == 200
+    for q, expected in [
+        ("unique", b"Unique audit note"),
+        ("unique", b"Unique version"),
+        ("pilot", b"Milestone"),
+        ("DEMO-1", b"Review order"),
+    ]:
+        assert expected in client.get(url, dict(tab="find", q=q)).content
+    assert b"Applied Pilot" in client.get(url, dict(tab="history")).content
+    assert client.post(url, dict(action="save", name="My work", scope="mine", project=pid)).status_code == 302
+    assert EngineeringView.objects.get().filters["scope"] == "mine"
+    assert b"My work" in client.get(url).content
+    ProjectMember.objects.filter(project=item.project).update(is_active=False)
+    assert b"Unique audit note" not in client.get(url, dict(tab="find", q="Unique")).content
+    assert b"Applied Pilot" not in client.get(url, dict(tab="history")).content
+    assert client.post(url, dict(action="remove", name="My work")).status_code == 302
+    assert not EngineeringView.objects.exists()
+
+
+def test_linked_checks(item, client, create_user, monkeypatch):
+    import json
+    import hmac
+    from plane.api.views.github_events import hook_secret
+    from plane.db.models.issue import EngineeringBuild
+
+    repo = "example/demo"
+    monkeypatch.setenv("PLANE_HOOKS", json.dumps({repo: str(item.project_id)}))
+    EngineeringItem.objects.create(issue=item, pull_request=PR)
+    sha = "a" * 40
+    run = dict(
+        name="Build",
+        head_sha=sha,
+        head_repository=dict(full_name=repo),
+        status="completed",
+        conclusion="failure",
+        updated_at="2026-12-27T00:00:00Z",
+        pull_requests=[dict(number=42, head=dict(sha=sha, repo=dict(id=1)))],
+    )
+
+    def send():
+        data = json.dumps(dict(repository=dict(id=1, full_name=repo, private=True), workflow_run=run)).encode()
+        sig = hmac.digest(hook_secret(repo).encode(), data, "sha256").hex()
+        return client.post(
+            "/api/engineering/github/",
+            data,
+            content_type="application/json",
+            HTTP_X_GITHUB_EVENT="workflow_run",
+            HTTP_X_HUB_SIGNATURE_256="sha256=" + sig,
+        )
+
+    assert send().status_code == 204
+    run.update(updated_at="2026-12-26T00:00:00Z", conclusion="success")
+    assert send().status_code == 204
+    assert EngineeringBuild.objects.get().status == "failure"
+    client.force_login(create_user)
+    assert b"failure" in client.get(API.replace("/v1", "")).content
+
+
+def test_daily_load_and_cycle(item, create_user, client):
+    from datetime import timedelta
+    from django.utils import timezone
+    from plane.db.models.issue import IssueActivity, IssueAssignee
+
+    client.force_login(create_user)
+    url = API.replace("/v1", "") + "insights/"
+    now = timezone.now()
+    item.target_date = now.date()
+    item.save()
+    for i in (item, Issue.objects.create(project=item.project, name="Overlap", target_date=item.target_date)):
+        IssueAssignee.objects.create(project=i.project, issue=i, assignee=create_user)
+    assert b"Due today" in client.get(url, dict(scope="mine")).content
+    assert b'class="over"' in client.get(url, dict(tab="load", capacity=1)).content
+    record = IssueActivity.objects.create(
+        issue=item,
+        project=item.project,
+        field="state",
+        actor=create_user,
+        new_identifier=State.objects.get(project=item.project, group="started").pk,
+    )
+    IssueActivity.objects.filter(pk=record.pk).update(created_at=now - timedelta(days=3))
+    item.state = State.objects.get(project=item.project, group="completed")
+    item.save()
+    report = client.get(url, dict(tab="reports"))
+    assert report.context["cycle"] == 3 and report.context["throughput"] == 1
+    assert b"Review order" not in client.get(url).content

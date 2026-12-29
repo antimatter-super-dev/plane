@@ -20,7 +20,7 @@ from django.views.decorators.http import require_POST
 
 from plane.bgtasks.engineering import apply_pull
 from plane.db.models import Issue, Project
-from plane.db.models.issue import EngineeringDelivery, EngineeringItem
+from plane.db.models.issue import EngineeringBuild, EngineeringDelivery, EngineeringItem
 
 
 def hook_secret(repo):
@@ -46,6 +46,9 @@ def github_event(request):
         if payload["repository"]["private"] is not True:
             return HttpResponse(status=403)
         event = request.headers.get("X-GitHub-Event")
+        if event in ("workflow_run", "check_run", "deployment_status"):
+            build_event(project_id, repo, event, payload)
+            return HttpResponse(status=204)
         if event == "ping":
             return HttpResponse(status=204)
         if event != "pull_request" or payload["action"] not in (
@@ -69,12 +72,23 @@ def github_event(request):
         title = pr["title"] + " " + pr["head"]["ref"]
     except (RequestDataTooBig, KeyError, ValueError, TypeError, AttributeError, RecursionError):
         return HttpResponse(status=400)
-    receive(project_id, repo, number, when, status, delivery, mac, title)
+    receive(
+        project_id,
+        repo,
+        number,
+        when,
+        status,
+        delivery,
+        mac,
+        title,
+        pr["head"].get("sha"),
+        pr.get("merge_commit_sha") if pr.get("merged") else None,
+    )
     return HttpResponse(status=204)
 
 
 @transaction.atomic
-def receive(project_id, repo, number, when, status, delivery, digest, title):
+def receive(project_id, repo, number, when, status, delivery, digest, title, head=None, merge=None):
     project = (
         Project.objects.select_for_update().filter(pk=project_id, archived_at=None, workspace__deleted_at=None).first()
     )
@@ -105,5 +119,75 @@ def receive(project_id, repo, number, when, status, delivery, digest, title):
         config.complete_on_merge = False
         config.save(update_fields=["pull_request", "complete_on_merge"])
         linked = [item.pk]
+    if head:
+        revisions = EngineeringBuild.objects.filter(project=project, pull_request=url)
+        revisions.exclude(sha__in=[head, merge]).filter(observed__lte=when).delete()
+        save_build(project, url, "revision", "head", head, status, when)
+        if merge:
+            save_build(project, url, "revision", "merge", merge, status, when)
     for pk in linked:
         apply_pull(pk, url, status)
+
+
+def save_build(project, url, kind, name, sha, status, when, link=""):
+    if not re.fullmatch("[a-f0-9]{40,64}", sha or ""):
+        return
+    rows = EngineeringBuild.objects.filter(project=project, pull_request=url, kind=kind, name=name[:160])
+    if rows.filter(observed__gt=when).exists():
+        return
+    if (
+        rows.filter(observed=when)
+        .exclude(status__in=["queued", "requested", "pending", "in_progress", "waiting"])
+        .exists()
+    ):
+        return
+    rows.update_or_create(
+        project=project,
+        pull_request=url,
+        kind=kind,
+        name=name[:160],
+        defaults=dict(sha=sha, status=status[:40], observed=when, url=link),
+    )
+
+
+@transaction.atomic
+def build_event(project_id, repo, event, payload):
+    data = payload[event]
+    project = (
+        Project.objects.select_for_update().filter(pk=project_id, archived_at=None, workspace__deleted_at=None).first()
+    )
+    if not project:
+        return
+    root = f"https://github.com/{repo}"
+    refs = set()
+    if event == "deployment_status":
+        deployment = payload["deployment"]
+        sha = deployment["sha"]
+        name = deployment["environment"]
+        status = data["state"]
+        link = root + "/deployments"
+    else:
+        if event == "workflow_run" and (data.get("head_repository") or {}).get("full_name") != repo:
+            return
+        sha = data["head_sha"]
+        name = data["name"]
+        status = data.get("conclusion") or data["status"]
+        link = data.get("html_url") or ""
+        if not link.startswith(root + "/") or len(link) > 500:
+            link = root + "/actions"
+        for pr in data.get("pull_requests", []):
+            if pr["head"]["repo"]["id"] == payload["repository"]["id"] and pr["head"]["sha"] == sha:
+                refs.add(f"{root}/pull/{int(pr['number'])}")
+    when = parse_datetime(
+        data.get("updated_at") or data.get("completed_at") or data.get("started_at") or data["created_at"]
+    )
+    if not when or not is_aware(when) or not re.fullmatch("[a-f0-9]{40,64}", sha):
+        return
+    revisions = EngineeringBuild.objects.filter(project=project, kind="revision")
+    refs.update(revisions.filter(sha=sha).values_list("pull_request", flat=True))
+    for url in refs:
+        if not EngineeringItem.objects.filter(issue__project=project, pull_request=url).exists():
+            continue
+        if revisions.filter(pull_request=url).exists() and not revisions.filter(pull_request=url, sha=sha).exists():
+            continue
+        save_build(project, url, event, name, sha, status, when, link)

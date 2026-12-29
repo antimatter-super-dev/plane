@@ -292,6 +292,7 @@ def session_change(user, slug, data):
             if started:
                 item.state = started
                 item.save(disable_auto_set_user=True)
+    previous_status = current.status
     for attr, value in values.items():
         setattr(current, attr, value)
     if current.status == "needs_input" and not current.summary:
@@ -299,6 +300,12 @@ def session_change(user, slug, data):
     if current.status in ("released", "finished"):
         current.ended_at = timezone.now()
     current.save()
+    if not session_id or previous_status != current.status:
+        from plane.db.models.issue import EngineeringEvent
+
+        EngineeringEvent.objects.create(
+            issue=item, project=item.project, actor=user, source="Agent", summary=f"{current.agent} · {current.status}"
+        )
     return session_data(current, user, admins)
 
 
