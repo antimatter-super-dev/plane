@@ -731,3 +731,176 @@ def test_daily_load_and_cycle(item, create_user, client):
     report = client.get(url, dict(tab="reports"))
     assert report.context["cycle"] == 3 and report.context["throughput"] == 1
     assert b"Review order" not in client.get(url).content
+
+
+HUB = API.replace("/v1", "") + "hub/"
+
+
+def test_hub_pages(item, client, create_user, monkeypatch):
+    import json
+    from plane.db.models.issue import EngineeringPanel, EngineeringPortal
+
+    client.force_login(create_user)
+    p = item.project
+    monkeypatch.setenv("PLANE_HOOKS", json.dumps({"example/demo": str(p.pk)}))
+    for page in ("dashboard", "docs", "github", "portal", "graph", "alerts"):
+        response = client.get(HUB, {"page": page})
+        assert response.status_code == 200 and b"commands" in response.content
+    data = dict(project_id=p.pk)
+
+    def post(action, **kw):
+        return client.post(HUB, dict(**data, action=action, **kw)).status_code
+
+    assert post("panel", name="Launch", widgets=["status", "delivery"]) == 302
+    panel = EngineeringPanel.objects.get()
+    assert client.get(HUB, dict(panel=panel.pk)).context["chosen"] == panel.widgets
+    assert post("branch", item=item.pk) == 404
+    assert post("document", url="https://appflowy.io/path", title="Brief") == 404
+    ProjectMember.objects.filter(project=p).update(role=20)
+    assert post("document", url="https://appflowy.io.example.org/path", title="Fake") == 400
+    assert post("document", url="https://appflowy.io/path", title="Brief", item=item.pk) == 302
+    assert b"Brief" in client.get(HUB, dict(page="docs")).content
+    assert b"Brief" in client.get(API.replace("/v1", "")).content
+    assert post("branch", item=item.pk) == 302
+    assert post("connect", item=item.pk, number=11, direction="import") == 302
+    assert post("publish", title="Public", viewers=create_user.email, summary="Ship", progress=40) == 400
+    create_user.is_email_verified = True
+    create_user.save()
+    assert post("publish", title="Public", viewers=create_user.email, summary="Ship", progress=40) == 302
+    url = f"/api/engineering/progress/{EngineeringPortal.objects.get().pk}/"
+    page = client.get(url)
+    assert b"Ship" in page.content and b"Review order" not in page.content
+    assert client.post(url).status_code == 405
+    client.logout()
+    assert client.get(url).status_code in (401, 403)
+    client.force_login(create_user)
+    assert post("revoke") == 302 and client.get(url).status_code == 404
+
+
+def test_notifications(item, create_user, client, monkeypatch):
+    from django.utils import timezone
+    from datetime import timedelta
+    from plane.bgtasks.engineering_notifications import deliver
+    from plane.db.models.issue import EngineeringSubscription
+
+    create_user.is_email_verified = True
+    create_user.user_timezone = "UTC"
+    create_user.save()
+    client.force_login(create_user)
+    p = item.project
+    ProjectMember.objects.filter(project=p).update(role=20)
+    hook = "https://hooks.slack.com/services/TEST/TEST/PLACEHOLDER"
+    for channel, frequency in (("email", "daily"), ("slack", "changes")):
+        assert (
+            client.post(HUB, dict(action=channel, frequency=frequency, project_id=p.pk, webhook=hook)).status_code
+            == 302
+        )
+        sub = EngineeringSubscription.objects.get(channel=channel)
+        assert hook not in sub.secret
+        now = timezone.now().replace(hour=12) + timedelta(days=1)
+        sub.last_sent = now - timedelta(days=2)
+        sub.save()
+        with (
+            patch(
+                "plane.bgtasks.engineering_notifications.get_email_configuration",
+                return_value=("example.org", "", "", "587", "1", "0", "plane@example.org"),
+            ),
+            patch("plane.bgtasks.engineering_notifications.get_connection"),
+            patch("plane.bgtasks.engineering_notifications.EmailMessage") as mail,
+            patch(
+                "plane.bgtasks.engineering_notifications.requests.post", return_value=Mock(status_code=200, text="ok")
+            ) as slack,
+        ):
+            mail.return_value.send.return_value = 1
+            deliver(sub.pk, now)
+            deliver(sub.pk, now)
+            assert mail.call_count == int(channel == "email")
+            assert slack.call_count == int(channel == "slack")
+    ProjectMember.objects.filter(project=p).update(is_active=False)
+    deliver(sub.pk, now)
+    assert not EngineeringSubscription.objects.filter(pk=sub.pk).exists()
+
+
+def test_graph_and_triggers(item, create_user):
+    from plane.api.views.hub import graph
+    from plane.db.engineering import candidates
+    from plane.db.models.issue import IssueRelation, EngineeringBuild, EngineeringRule
+    from datetime import timedelta
+    from django.utils import timezone
+
+    p = item.project
+    after = Issue.objects.create(project=p, name="Finish")
+    IssueRelation.objects.create(project=p, issue=after, related_issue=item, relation_type="blocked_by")
+    assert graph([item, after])["chain"] == [item, after]
+    Issue.objects.filter(pk=item.pk).update(
+        target_date=timezone.localdate() + timedelta(days=1), updated_at=timezone.now() - timedelta(days=20)
+    )
+    EngineeringItem.objects.create(issue=item, pull_request=PR)
+    EngineeringBuild.objects.create(
+        project=p,
+        kind="check_run",
+        name="Test",
+        status="failure",
+        observed=timezone.now(),
+        sha="a" * 40,
+        pull_request=PR,
+    )
+    for trigger in ["failed_ci", "due_soon", "stale"]:
+        rule = EngineeringRule.objects.create(project=p, trigger=trigger, action="urgent", created_by=create_user)
+        assert list(candidates(rule)) == [item]
+
+
+def test_remote_conflicts(item, create_user):
+    from plane.db.engineering_remote import process
+    from plane.db.models.issue import EngineeringRemote
+
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    repo = "example/demo"
+    row = EngineeringRemote.objects.create(
+        issue=item,
+        project=item.project,
+        repository=repo,
+        owner=create_user,
+        number=5,
+        direction="import",
+        branch="plane/DEMO-1-build",
+    )
+    remote = {"title": "Imported", "state": "closed"}
+
+    def dispatch(repo, action, **kwargs):
+        if action == "write":
+            remote.update(kwargs["values"])
+        return remote.copy()
+
+    def sync():
+        process(row.pk, {repo: str(item.project_id)}, dispatch)
+        row.refresh_from_db()
+        item.refresh_from_db()
+
+    sync()
+    assert item.name == "Imported" and item.state.group == "completed" and row.branch_ready
+    item.name = "Exported"
+    item.save()
+    sync()
+    assert remote["title"] == "Exported"
+    item.name = "Local"
+    item.save()
+    remote["title"] = "Other"
+    sync()
+    assert row.status.startswith("Conflict") and item.name == "Local" and remote["title"] == "Other"
+
+
+def test_confirm_digest(item, create_user, client):
+    from plane.db.models.issue import EngineeringSubscription
+    from plane.license.utils.encryption import decrypt_data
+
+    create_user.is_email_verified = False
+    create_user.save()
+    client.force_login(create_user)
+    with patch("plane.api.views.hub.send_mail") as mail:
+        assert client.post(HUB, dict(project_id=item.project_id, action="verify")).status_code == 302
+        code = mail.call_args.args[-1].split()[-1]
+    form = dict(project_id=item.project_id, action="email", frequency="weekly", code=code)
+    assert client.post(HUB, form).status_code == 302
+    assert decrypt_data(EngineeringSubscription.objects.get().secret) == create_user.email
+    assert client.post(HUB, form).status_code == 400

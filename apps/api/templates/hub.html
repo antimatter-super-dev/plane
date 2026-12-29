@@ -1,0 +1,63 @@
+{% extends "engineering.html" %}
+{% block styles %}
+.hubnav,.bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.hubnav a{padding:6px 8px;border-radius:7px}
+.hubnav a[aria-current]{background:#253875;color:white}.cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+.card{padding:18px;border:1px solid #dce2ee;border-radius:12px;background:white;margin-top:14px;overflow:auto;overflow-wrap:anywhere}
+.card h3{margin:0 0 12px}.card p{margin:8px 0}.bar{justify-content:space-between;padding:7px 0;border-bottom:1px solid #edf0f5}
+.bar progress{width:35%;max-width:none}.card form{align-items:end}.card label{min-width:0}.card select{max-width:340px;width:100%}
+textarea{font:inherit;width:100%;border:1px solid #d6dbe5;border-radius:6px;padding:8px}.block{flex-basis:100%}.subtle{background:white;color:#3948a1}
+svg a:hover rect,svg a:focus rect{stroke:#2739a4;stroke-width:3px}svg text{font:13px system-ui;fill:#24314d}
+{% endblock %}
+{% block panel %}
+<div class="hubnav">{% for id,name in pages.items %}<a href="?page={{ id }}&amp;project_id={{ p.id }}" {% if page == id %}aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</div>
+{% if p %}
+<form><input type="hidden" name="page" value="{{ page }}"><select name="project_id" aria-label="Project">{% for project in projects %}<option value="{{ project.pk }}" {% if project.pk == p.pk %}selected{% endif %}>{{ project.name }}</option>{% endfor %}</select><button>Switch project</button></form>
+{% if page == "dashboard" %}
+<div class="hubnav"><a href="?project_id={{ p.pk }}">Overview</a>{% for d in panels %}<a href="?project_id={{ p.pk }}&amp;panel={{ d.pk }}" {% if d == panel %}aria-current="page"{% endif %}>{{ d.name }}</a>{% endfor %}</div>
+<details><summary>Customize dashboard</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}">
+<label class="block">Private dashboard name<input name="name" maxlength="64" required value="{{ panel.name }}"></label>
+{% for id,name in widgets.items %}<label><span><input type="checkbox" name="widgets" value="{{ id }}" {% if id in chosen %}checked{% endif %}> {{ name }}</span></label>{% endfor %}
+<button name="action" value="panel">Save dashboard</button><small>Reuse a name to update it.</small></form>
+{% if panel %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="panel" value="{{ panel.pk }}"><button class="subtle" name="action" value="remove_panel">Delete this dashboard</button></form>{% endif %}</details>
+<div class="cards">{% for widget in metrics %}<div class="card"><h3>{{ widget.name }}</h3>
+{% for label,value in widget.bars %}<div class="bar"><span>{{ label }}</span><progress value="{{ value }}" max="{{ widget.maximum }}"></progress><b>{{ value }}</b></div>{% endfor %}
+{% for i in widget.tasks %}<a class="bar" href="/{{ slug }}/projects/{{ p.pk }}/issues/{{ i.pk }}/">{{ p.identifier }}-{{ i.sequence_id }} · {{ i.name }} <small>{{ i.target_date|default:"" }}</small></a>{% endfor %}
+{% if not widget.tasks and not widget.bars %}<small>Nothing to show.</small>{% endif %}</div>{% endfor %}</div>
+{% elif page == "graph" %}
+<h2>Dependency graph</h2><small>Open work flows left to right. The highlighted path adds scheduled days, counting one day for tasks without a date range. Select a node to open it.</small>
+{% if cycles %}<p class="tag warn">Cycle or downstream dependency detected. Excluded from estimates {% for i in cycles %}{{ p.identifier }}-{{ i.sequence_id }} {% endfor %}</p>{% endif %}
+{% if nodes %}<div class="card"><b>Critical path · {{ duration }} days</b><p>{% for i in chain %}{{ p.identifier }}-{{ i.sequence_id }}{% if not forloop.last %} → {% endif %}{% endfor %}</p>
+<svg width="{{ width }}" height="{{ height }}" role="group" aria-label="Dependency graph">
+<defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="#596585"/></marker></defs>
+{% for x,y,a,b,hot in edges %}<line x1="{{ x }}" y1="{{ y }}" x2="{{ a }}" y2="{{ b }}" stroke="{% if hot %}#ca6228{% else %}#99a6c2{% endif %}" stroke-width="2" marker-end="url(#arrow)"/>{% endfor %}
+{% for i,x,y,hot in nodes %}<a href="/{{ slug }}/projects/{{ p.pk }}/issues/{{ i.pk }}/"><title>{{ i.name }}</title><g transform="translate({{ x }} {{ y }})"><rect width="194" height="58" rx="9" fill="{% if hot %}#fff0dd{% else %}#eff3fe{% endif %}"/><text x="10" y="22" style="font-weight:700">{{ p.identifier }}-{{ i.sequence_id }}</text><text x="10" y="44">{{ i.name|truncatechars:23 }}</text></g></a>{% endfor %}</svg></div>{% else %}<p>No open dependency chains. Add blockers under Work items.</p>{% endif %}
+{% elif page == "docs" %}
+<h2>AppFlowy documents</h2>{% if admin %}<form class="card" method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}">
+<label>Location<select name="item"><option value="">Whole project</option>{% for i in items %}<option value="{{ i.pk }}">{{ p.identifier }}-{{ i.sequence_id }} · {{ i.name }}</option>{% endfor %}</select></label><label>Title<input required name="title" maxlength="120"></label><label class="wide">AppFlowy page link<input name="url" type="url" required></label><button name="action" value="document">Link document</button></form>{% endif %}
+{% for d in docs %}<div class="bar"><a href="{{ d.url }}" rel="noreferrer">{{ d.title }} ↗</a>{% if d.issue %}<a href="/{{ slug }}/projects/{{ p.pk }}/issues/{{ d.issue_id }}/">{{ p.identifier }}-{{ d.issue.sequence_id }}</a>{% else %}Project{% endif %}{% if admin %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="doc" value="{{ d.pk }}"><button class="subtle" name="action" value="remove_document">Unlink</button></form>{% endif %}</div>{% empty %}<p>No linked documents.</p>{% endfor %}
+{% elif page == "alerts" %}
+<h2>Notifications</h2>
+{% for sub in subscriptions %}<form class="card" method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="channel" value="{{ sub.channel }}">{{ sub.channel|title }} · {{ sub.frequency }} {% if sub.failed %}· Last attempt failed{% endif %}<button name="action" value="stop">Stop</button></form>{% endfor %}
+<div class="cards"><div class="card"><h3>Email digest</h3>{% if not request.user.is_email_verified %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><button class="subtle" name="action" value="verify">Send confirmation code to my email</button></form>{% if request.GET.sent %}<p>Check your inbox. The code expires after 15 minutes.</p>{% endif %}{% endif %}<p>Deadlines, blockers and recent work sent to your verified email after 8 am in your timezone. Weekly digests go out Monday.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}">{% if not request.user.is_email_verified %}<label>Confirmation code<input name="code" required autocomplete="one-time-code"></label>{% endif %}<select aria-label="Frequency" name="frequency"><option value="daily">Daily</option><option value="weekly">Weekly</option></select><button name="action" value="email">Subscribe</button></form></div>
+{% if admin %}<div class="card"><h3>Slack</h3><p>Send aggregate update, blocker and release counts to a project channel when work changes. Check the channel audience before enabling.</p><form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="frequency" value="changes"><label class="wide">Incoming webhook<input type="password" autocomplete="off" name="webhook" required></label><button name="action" value="slack">Enable notifications</button></form></div>{% endif %}</div>
+{% elif page == "github" %}
+<h2>GitHub · {{ repo|default:"No private repository mapping" }}</h2>
+{% if admin and repo %}<div class="card"><p>Branch requests use the default branch and the Plane key. Issue sync mirrors titles and open or closed state with an existing GitHub issue. Choose which side wins the first sync or resolves a conflict. Writes require an authorized GitHub App.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><label>Work item<select name="item" required><option value="">Choose work item</option>{% for i in items %}<option value="{{ i.pk }}" {% if request.GET.item == i.pk|stringformat:"s" %}selected{% endif %}>{{ p.identifier }}-{{ i.sequence_id }} · {{ i.name }}</option>{% endfor %}</select></label>
+<button name="action" value="branch" formnovalidate>Create branch</button><label>Issue number<input name="number" type="number" min="1" required></label>
+<label>Initial source<select name="direction"><option value="import">GitHub → Plane</option><option value="export">Plane → GitHub</option></select></label><button name="action" value="connect">Sync issue</button></form></div>{% endif %}
+{% for row in links %}<div class="card"><b>{{ p.identifier }}-{{ row.issue.sequence_id }} · {{ row.issue.name }}</b><p>{{ row.status }}</p>
+{% if row.number %}<a href="https://github.com/{{ repo }}/issues/{{ row.number }}">Issue #{{ row.number }}</a>{% endif %}
+{% if row.branch_ready %}<a href="https://github.com/{{ repo }}/tree/{{ row.branch }}">{{ row.branch }}</a>{% else %}{{ row.branch }}{% endif %}
+{% if admin %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="item" value="{{ row.issue_id }}"><button class="subtle" name="action" value="disconnect">Disconnect and cancel pending requests</button></form>{% endif %}</div>{% endfor %}
+{% elif page == "portal" %}
+{% if admin %}<div class="card"><h3>Client progress</h3><p>Only this title, progress and written update are shown. Viewers need verified Plane accounts and network access. No invitation is sent.</p>
+{% if portal %}<a href="{% url 'client-progress' portal.pk %}">View read-only page ↗</a>{% endif %}
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}">
+<label class="wide">Public-facing title<input required name="title" value="{{ portal.title }}" maxlength="100"></label><label>Progress %<input type="number" min="0" max="100" name="progress" value="{{ portal.progress|default_if_none:0 }}" required></label>
+<label class="block">Client update<textarea rows="5" required maxlength="4000" name="summary">{{ portal.summary }}</textarea></label>
+<label class="block">Viewer emails, comma separated · leave blank for admin preview<input name="viewers" value="{% for v in portal.viewers.all %}{{ v.email }}{% if not forloop.last %}, {% endif %}{% endfor %}"></label><button name="action" value="publish">Publish to listed viewers</button>{% if portal %}<button class="subtle" name="action" value="revoke" formnovalidate>Revoke all access</button>{% endif %}</form></div>{% else %}Project admin access required.{% endif %}
+{% endif %}{% else %}<p>No accessible projects.</p>{% endif %}
+{% endblock %}

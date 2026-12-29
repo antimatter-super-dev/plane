@@ -20,6 +20,7 @@ from plane.bgtasks.engineering import CADENCES, PR
 from plane.db.models import Issue, Project, ProjectMember, WorkspaceMember
 from plane.db.models.issue import (
     EngineeringBuild,
+    EngineeringDocument,
     EngineeringEvent,
     EngineeringItem,
     EngineeringRule,
@@ -260,7 +261,11 @@ class Board(BoardSession):
                 project__in=visible_projects(request.user, slug), archived=False
             ).order_by("target_date")
         )
+        docs = {}
+        for doc in EngineeringDocument.objects.filter(issue_id__in=item_ids):
+            docs.setdefault((doc.project_id, doc.issue_id), []).append(doc)
         for row in result["results"]:
+            row["documents"] = docs.get((row["project_id"], row["id"]), [])
             session = active.get(row["id"])
             row["session"] = session if session and session.project_id == row["project_id"] else None
             row["options"] = [m for m in milestones if m.project_id == row["project_id"]]

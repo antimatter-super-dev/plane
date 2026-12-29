@@ -213,3 +213,31 @@ deployment_status. The board shows checks under linked work items. Incoming PR e
 associate head and merge commits with the PR. Deployments require a matching commit.
 Only new events are collected. The webhook does not request GitHub credentials, run
 jobs, or trigger deployments. Leave migration 0132 applied when rolling back the overlay.
+
+## Dashboards and tools
+
+Migration 0133 adds private per-project widget selections, document links, subscriptions,
+GitHub issue mappings and curated progress pages. In Engineering use Cmd/Ctrl K to search
+commands, navigate or search work. Open `/api/workspaces/<slug>/engineering/hub/` to
+choose widgets and inspect open dependency chains. The highlighted chain sums inclusive
+scheduled days or one day per undated item. Cycles and affected successors are flagged.
+
+Project admins can link HTTPS documents on PLANE_APPFLOWY_HOST, publish a title,
+summary and percentage to named verified accounts, and revoke the page. Blank viewers
+allow a private preview. A viewer must pass the deployment's access policy and sign into
+Plane. No project membership is granted. Portal content is independent of internal tasks.
+
+The ten-minute refresh checks optional daily and Monday digests at or after 08:00 local
+time. Unverified accounts confirm a project subscription with a one-time email code.
+Slack incoming webhooks are encrypted with the instance key. Project admins can opt
+into aggregate update, completion, blocker, deadline and release counts. No messages
+are sent by default. Workflow previews support stale work (14 days), approaching due
+dates (today through three days ahead) and failed linked checks or workflows.
+
+For mapped private projects, the GitHub tab queues a new branch from the default branch
+or connects an existing GitHub issue by number. Choose the authoritative initial title
+and open/closed state. Later changes propagate in both directions. When both sides
+diverge, choose the source again. Disconnecting removes the link without deleting the
+branch or issue. A separate host process must implement the stdin bridge in
+`plane/db/engineering_remote.py`. Keep credentials outside Plane. PR webhooks and
+read-only discovery do not authorize writes.

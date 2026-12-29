@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 from collections import defaultdict
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
@@ -16,6 +17,9 @@ from plane.db.models import Issue, Project, ProjectMember, State, WorkspaceMembe
 from plane.db.models.issue import EngineeringItem, EngineeringRule, EngineeringRun, IssueRelation
 
 TRIGGERS = {
+    "failed_ci": "Linked check or workflow failed",
+    "due_soon": "Due within three days",
+    "stale": "No item updates for 14 days",
     "blocked": "Has unfinished blockers",
     "cleared": "All blockers completed",
     "overdue": "Past target date",
@@ -185,6 +189,22 @@ def candidates(rule):
         items = items.filter(has_blockers=True, blocked=False)
     elif rule.trigger == "overdue":
         items = items.filter(target_date__lt=timezone.localdate(timezone=ZoneInfo(rule.project.timezone)))
+    elif rule.trigger == "due_soon":
+        today = timezone.localdate(timezone=ZoneInfo(rule.project.timezone))
+        items = items.filter(target_date__range=(today, today + timedelta(days=3)))
+    elif rule.trigger == "stale":
+        items = items.filter(updated_at__lte=timezone.now() - timedelta(days=14))
+    elif rule.trigger == "failed_ci":
+        from plane.db.models.issue import EngineeringBuild
+
+        failed = EngineeringBuild.objects.filter(
+            project=rule.project,
+            kind__in=["workflow_run", "check_run"],
+            status__in=["failure", "timed_out", "action_required", "startup_failure"],
+        )
+        items = items.exclude(engineering__pull_request="").filter(
+            engineering__pull_request__in=failed.values("pull_request")
+        )
     elif rule.trigger == "merged":
         items = items.filter(engineering__pull_state="merged")
     elif rule.trigger == "epic_ready":

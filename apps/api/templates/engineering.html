@@ -37,8 +37,9 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 </style>
 <main>
 <a href="/{{ slug }}/">← {{ slug }}</a>
-<h1>Engineering</h1>
+<button id="palette" style="float:right">Commands ⌘ K</button><h1>Engineering</h1>
 <div class="tabs">
+<a href="{% url 'engineering-hub' slug %}" {% if section == "hub" %}class="active"{% endif %}>Dashboards & tools</a>
 <a href="{% url 'insights' slug %}" {% if section == "insights" %}class="active"{% endif %}>My Day & insights</a>
 <a href="{% url 'engineering-board' slug %}" {% if not section %}class="active"{% endif %}>Work items</a>
 <a href="{% url 'planning-roadmap' slug %}" {% if section == "roadmap" %}class="active"{% endif %}>Roadmap</a>
@@ -91,6 +92,8 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 {% if row.blocked %}<span class="tag warn">Blocked</span>{% endif %} · <span>{{ row.state }}{% if row.target_date %} · {{ row.target_date }}{% endif %}{% if row.pull_request %} · PR {{ row.pull_state|default:"pending" }}{% endif %}{% if row.cadence %} · {{ row.cadence }}{% endif %}</span></summary>
 <section>
 <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.id }}/">Open in {{ row.project }} ↗</a>
+{% for doc in row.documents %} · <a href="{{ doc.url }}" rel="noreferrer">AppFlowy · {{ doc.title }}</a>{% endfor %}
+<a href="{% url 'engineering-hub' slug %}?page=github&amp;project_id={{ row.project_id }}&amp;item={{ row.id }}">GitHub actions</a>
 {% if row.pull_request %} · <a href="{{ row.pull_request }}">View pull request ↗</a>{% endif %}
 {% for build in row.checks %}<p><span class="tag {% if build.status == 'failure' or build.status == 'error' %}warn{% endif %}">{{ build.status }}</span> <a href="{{ build.url }}">{% if build.kind == 'deployment_status' %}Deployment · {% endif %}{{ build.name }}</a> <small>{{ build.sha }} · {{ build.observed }}</small></p>{% endfor %}
 {% if row.options or row.milestone %}
@@ -146,4 +149,5 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 {% endblock %}
 {% endif %}
 </main>
+{% include 'commands.html' %}
 </html>

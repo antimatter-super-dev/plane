@@ -204,3 +204,6 @@ def refresh_engineering():
                 apply_rule(rule.pk, pk)
         except Exception:
             logger.exception("Could not evaluate engineering rule %s", rule.pk)
+    from plane.bgtasks.engineering_notifications import notify
+
+    notify()

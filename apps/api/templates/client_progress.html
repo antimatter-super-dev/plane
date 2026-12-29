@@ -1,0 +1,4 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ portal.title }} · Progress</title>
+<style>body{background:#f3f6fb;margin:0;color:#162449;font:16px/1.65 system-ui}main{max-width:600px;background:white;margin:8vh auto;padding:6%;border-radius:18px;overflow-wrap:anywhere}small{color:#536889}progress{width:100%;accent-color:#13766c}p{white-space:pre-wrap}</style>
+<main><small>PROJECT UPDATE · {{ portal.updated|date:"M j, Y" }}</small><h1>{{ portal.title }}</h1><b>{{ portal.progress }}% complete</b><progress max="100" value="{{ portal.progress }}"></progress><p>{{ portal.summary }}</p></main></html>

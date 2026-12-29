@@ -1009,3 +1009,59 @@ class EngineeringEvent(models.Model):
     source = models.CharField(max_length=24)
     summary = models.CharField(max_length=300)
     occurred = models.DateTimeField(auto_now_add=True, db_index=True)
+
+
+class EngineeringPanel(models.Model):
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    name = models.CharField(max_length=64)
+    widgets = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner", "project", "name"], name="engineering_panel_name")]
+
+
+class EngineeringDocument(models.Model):
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    issue = models.ForeignKey(Issue, null=True, on_delete=models.CASCADE)
+    title = models.CharField(max_length=120)
+    url = models.URLField(max_length=1000)
+
+
+class EngineeringSubscription(models.Model):
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    channel = models.CharField(max_length=10)
+    frequency = models.CharField(max_length=10)
+    secret = models.TextField(blank=True)
+    last_sent = models.DateTimeField(null=True)
+    failed = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner", "project", "channel"], name="engineering_subscription")]
+
+
+class EngineeringPortal(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    project = models.OneToOneField("db.Project", on_delete=models.CASCADE)
+    title = models.CharField(max_length=100)
+    summary = models.TextField()
+    progress = models.PositiveSmallIntegerField()
+    viewers = models.ManyToManyField(settings.AUTH_USER_MODEL)
+    updated = models.DateTimeField(auto_now=True)
+
+
+class EngineeringRemote(models.Model):
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    issue = models.OneToOneField(Issue, on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    repository = models.CharField(max_length=155)
+    number = models.PositiveBigIntegerField(null=True)
+    baseline = models.JSONField(default=dict)
+    direction = models.CharField(max_length=10, blank=True)
+    branch = models.CharField(max_length=120, blank=True)
+    branch_ready = models.BooleanField(default=False)
+    status = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["repository", "number"], name="engineering_remote_number")]

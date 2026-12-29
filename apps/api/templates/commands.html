@@ -1,0 +1,19 @@
+<dialog id="commands" aria-label="Engineering commands"><input type="search" aria-label="Find a command" placeholder="Navigate or search work…" autocomplete="off"><div></div><small>↑ ↓ Select · Enter Open · Esc Close</small></dialog>
+<style>#commands{width:min(90vw,520px);border:1px solid #dae0ec;border-radius:14px;padding:18px;color:#253875}#commands::backdrop{background:#10163066}#commands input{width:100%}#commands a{display:block;padding:8px;border-radius:6px}#commands a[aria-current]{background:#e9edff}#commands div{max-height:50vh;overflow:auto;margin:10px 0}</style>
+<script>
+(()=>{
+const box=document.querySelector('#commands'),input=box.querySelector('input'),list=box.querySelector('div');
+const options=[...document.querySelectorAll('main .tabs a')].map(a=>[a.textContent,a.href]);
+for(const [tab,title] of Object.entries({find:'Universal search',reports:'Reports',load:'Workload',history:'Audit log',kits:'Project templates'})) options.push([title,"{% url 'insights' slug %}?tab="+tab]);
+for(const [tab,title] of Object.entries({github:'GitHub and branches',graph:'Dependency graph',docs:'AppFlowy',alerts:'Notifications',portal:'Client portal'})) options.push([title,"{% url 'engineering-hub' slug %}?page="+tab]);
+options.push(['Create automation',"{% url 'engineering-board' slug %}?rules=1#workflows"],['Plan a sprint',"{% url 'planning-sprints' slug %}"],['Log time',"{% url 'planning-time' slug %}"]);
+let index=0;
+function select(n){const links=list.children;if(!links.length)return;links[index]?.removeAttribute('aria-current');index=(n+links.length)%links.length;links[index].setAttribute('aria-current','true');links[index].scrollIntoView({block:'nearest'});}
+function draw(){list.replaceChildren();const q=input.value.trim();const rows=options.filter(([name])=>name.toLowerCase().includes(q.toLowerCase()));if(q)rows.push(['Search for “'+q+'”',"{% url 'insights' slug %}?tab=find&q="+encodeURIComponent(q)]);for(const [title,url] of rows){const a=document.createElement('a');a.href=url;a.textContent=title;list.append(a)}select(0)}
+
+function open(){box.showModal();input.value='';input.focus();draw()}
+document.querySelector('#palette').onclick=open;input.oninput=draw;
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(!box.open)open()}});
+input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();list.children[index]?.click()}if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();select(index+(e.key==='ArrowDown'?1:-1))}};
+})();
+</script>
