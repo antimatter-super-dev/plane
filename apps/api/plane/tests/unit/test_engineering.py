@@ -419,3 +419,113 @@ def test_session_owner(item, api_key_client, workspace):
     assert post("released").status_code == 200
     ProjectMember.objects.filter(project=item.project).update(is_active=False)
     assert api_key_client.get(API + "agents/?scope=history").json()["total"] == 0
+
+
+def test_signed_hook(item, client, monkeypatch):
+    import json
+    import hmac
+    from uuid import uuid4
+    from plane.api.views.github_events import hook_secret
+    from plane.db.models.issue import EngineeringDelivery
+
+    repo = "example/demo"
+    monkeypatch.setenv("PLANE_HOOKS", json.dumps({repo: str(item.project_id)}))
+    ref = {"repo": {"full_name": repo}, "ref": "feature"}
+    pr = dict(
+        title=f"DEMO-{item.sequence_id}",
+        number=42,
+        updated_at="2026-12-27T00:00:00Z",
+        merged=True,
+        state="closed",
+        head=ref,
+        base=ref,
+    )
+
+    def send(valid=True):
+        data = json.dumps(
+            dict(repository=dict(full_name=repo, private=True), pull_request=pr, action="closed")
+        ).encode()
+        sig = hmac.digest(hook_secret(repo).encode(), data, "sha256").hex()
+        return client.post(
+            "/api/engineering/github/",
+            data,
+            content_type="application/json",
+            HTTP_X_GITHUB_EVENT="pull_request",
+            HTTP_X_GITHUB_DELIVERY=str(uuid4()),
+            HTTP_X_HUB_SIGNATURE_256="sha256=" + (sig if valid else "bad"),
+        )
+
+    assert send(False).status_code == 403
+    assert send().status_code == send().status_code == 204
+    pr.update(updated_at="2026-12-26T00:00:00Z", merged=False, state="open")
+    assert send().status_code == 204
+    item.refresh_from_db()
+    assert item.engineering.pull_state == "merged" and item.state.group == "backlog"
+    assert EngineeringDelivery.objects.count() == IssueLink.objects.count() == 1
+
+
+def test_runs(item, api_key_client, create_user, client):
+    from plane.engineering_worker import run_once
+    from plane.db.models.issue import EngineeringSession
+
+    url = API + "runs/"
+
+    def post(action, **data):
+        return api_key_client.post(url, dict(action=action, **data), format="json")
+
+    args = dict(kind="plan", item_id=str(item.pk))
+    assert post("approve", **args).status_code == 403
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    job = post("approve", **args).json()
+    assert post("approve", **args).status_code == 400
+    with patch("plane.engineering_worker.generate", return_value="Check requirements"):
+        assert run_once()
+    row = api_key_client.get(url).json()["results"][0]
+    assert row["status"] == "review" and row["sources"][0]["id"] == str(item.pk)
+    assert post("handoff", job_id=job["id"], kind="qa").status_code == 400
+    nxt = post("handoff", job_id=job["id"], kind="qa", prompt="Check risks").json()
+    from plane.engineering_worker import context
+    from plane.db.models.issue import EngineeringJob
+
+    assert context(EngineeringJob.objects.get(pk=nxt["id"]))[1]["examples"][0]["previous_draft"] == "Check requirements"
+    assert post("cancel", job_id=nxt["id"]).status_code == 200
+    assert not run_once() and not EngineeringSession.objects.filter(ended_at=None).exists()
+    assert post("ask", project_id=str(item.project_id), prompt="Summarize").status_code == 200
+    with patch("plane.engineering_worker.generate", return_value="Summary"):
+        assert run_once()
+    client.force_login(create_user)
+    for route in ["runs/", "portfolio/", "agents/", ""]:
+        assert client.get(API.replace("/v1", "") + route).status_code == 200
+    ProjectMember.objects.filter(project=item.project).update(is_active=False)
+    assert api_key_client.get(url).json()["total"] == 0
+    assert api_key_client.get(API + "portfolio/").json()["rows"] == []
+
+
+def test_portfolio_forecast(item, api_key_client):
+    from plane.db.models.issue import EngineeringMilestone
+    from django.utils import timezone
+    from datetime import timedelta
+
+    today = timezone.localdate()
+    m = EngineeringMilestone.objects.create(project=item.project, start_date=today, target_date=today, name="Launch")
+    EngineeringItem.objects.create(issue=item, milestone=m)
+    url = API + "portfolio/"
+    assert api_key_client.get(url).json()["rows"][0]["forecast"] is None
+    other = Issue.objects.create(project=item.project, name="Shipped", state=State.objects.get(group="completed"))
+    Issue.objects.filter(pk=other.pk).update(completed_at=timezone.now())
+    r = api_key_client.get(url).json()["rows"][0]
+    assert r["forecast"] == (today + timedelta(days=28)).isoformat() and r["status"] == "At risk"
+
+
+def test_briefing_uses_only_verified_sources():
+    from plane.engineering_worker import briefing
+
+    sources = [dict(key="A-1", blocked=True, name="Later"), dict(key="A-2", blocked=False, name="First")]
+    result = briefing(
+        sources,
+        {"eligible": 2},
+        '{"actions":[{"key":"A-1","reason":"Start now"},'
+        '{"key":"A-3","reason":"Unknown"},{"key":"A-2","reason":"Incorrectly blocked"}]}',
+    )
+    assert "Blocked · A-1" in result and "A-2 · First" in result
+    assert "Start now" not in result and "Unknown" not in result and "Incorrectly" not in result

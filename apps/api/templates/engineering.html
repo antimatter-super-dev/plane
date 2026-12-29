@@ -25,7 +25,7 @@ progress{accent-color:#168369;max-width:140px;vertical-align:middle}
 .graph{padding:12px 0;border-bottom:1px solid #e3e7ee}
 summary{overflow-wrap:anywhere}select{min-width:0}
 @media(max-width:600px){nav a{min-width:38%}label{max-width:100%}summary b{margin:0 4px}}
-.tabs{display:flex;gap:20px;border-bottom:1px solid #dce1ea;margin:20px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:20px;border-bottom:1px solid #dce1ea;margin:20px 0}
 .tabs a{padding:8px 0;color:#536177}.tabs .active{color:#344dbe;border-bottom:3px solid;font-weight:600}
 {% block styles %}{% endblock %}
 </style>
@@ -36,6 +36,8 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <a href="{% url 'engineering-board' slug %}" {% if not section %}class="active"{% endif %}>Work items</a>
 <a href="{% url 'planning-roadmap' slug %}" {% if section == "roadmap" %}class="active"{% endif %}>Roadmap</a>
 <a href="{% url 'planning-agents' slug %}" {% if section == "agents" %}class="active"{% endif %}>Agents</a>
+<a href="{% url 'planning-portfolio' slug %}" {% if section == "portfolio" %}class="active"{% endif %}>Portfolio</a>
+<a href="{% url 'planning-runs' slug %}" {% if section == "runs" %}class="active"{% endif %}>Agent runs &amp; assistant</a>
 </div>
 {% if error %}<section role="alert"><h2>Changes weren’t saved</h2><p>{{ error }}</p>
 <p>Go back to correct the form or <a href="{% url 'engineering-board' slug %}">return to Engineering</a>.</p></section>
@@ -90,6 +92,12 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <button>Save milestone</button></form>{% endif %}
 {% if row.session %}<p><a href="{% url 'planning-agents' slug %}">{{ row.session.agent }} · View active sessions →</a></p>
 {% elif row.claimable %}
+{% if row.admin %}<form method="post" action="{% url 'planning-runs' slug %}">{% csrf_token %}
+<input type="hidden" name="item_id" value="{{ row.id }}">
+<label>Local AI agent<select name="kind"><option value="plan">Implementation planner</option><option value="qa">QA reviewer</option></select></label>
+<label class="wide">Instructions<input name="prompt" maxlength="600" placeholder="Optional focus for the draft"></label>
+<button name="action" value="approve">Approve &amp; run</button>
+<small>Claims this item and starts work. The draft requires review and cannot change code.</small></form>{% endif %}
 <form method="post" action="{% url 'planning-agents' slug %}">{% csrf_token %}
 <input type="hidden" name="item_id" value="{{ row.id }}">
 <label>Agent<input name="agent" maxlength="80" required placeholder="Codex or Claude"></label>

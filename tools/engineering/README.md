@@ -24,7 +24,7 @@ Summary counts cover all accessible projects regardless of the current filter.
   after a successful lookup. An open PR moves backlog and unstarted items to a started
   state. Enable completion before merge detection to move the item to a completed state
   on merge. Cancelled items stay cancelled. Unlinking stops polling and keeps link history.
-  Only one PR is tracked at a time. There is no inbound webhook.
+  Only one PR is tracked at a time. Polling remains available with signed delivery enabled.
 - Set `PLANE_GITHUB_REPO_<KEY>` and `PLANE_GITHUB_DISCOVER_<KEY>=1` on the worker to
   scan open PR titles and same-repository branch names for a project key like DEMO-42.
   Discovery skips conflicting matches, fork branches, completed or cancelled items and
@@ -145,3 +145,31 @@ From apps/api with the repository's pinned uv, test database and Redis configure
 `RUN_ENGINEERING_MCP=1 uv run pytest plane/tests/unit/test_engineering.py`.
 The opt-in test starts the MCP server over stdio against Django's temporary live server.
 GitHub responses are mocked. The test suite requires no GitHub credentials.
+
+## Portfolio, project assistant and reviewed runs
+
+Apply migration 0130. The Portfolio tab groups work by project and active milestone, with a
+separate group for everything else. Forecasts divide remaining items in target-date order by
+project throughput over 28 days. They are estimates and assume roughly equal item sizes.
+Completed epics and their members are counted only at the member level.
+
+Run one worker with `python -m plane.engineering_worker`. It needs the application environment
+and access to a private llama.cpp server named plane-model on port 8080. Use a single slot with
+a 4096-token context. The model needs no credentials, tools or host access. Review generated
+advice against the linked sources. Assistant questions are private to the requester, with up to
+12 ready candidates and blocker counts computed from eligible open work. A project admin can
+approve a planning or QA draft from an unclaimed work item. The job takes an exclusive claim,
+reads task text, and returns its draft for review. Handoff passes instructions and up to 1200
+characters of the previous draft. Accept and cancel release the claim without completing work.
+An interrupted job fails after six minutes when the worker resumes. All transitions are recorded.
+The MCP tools are portfolio, ask_project, agent_runs and manage_run.
+
+## Signed GitHub deliveries
+
+Set PLANE_HOOKS on the API to a JSON map of private owner/repository names to project UUIDs.
+Send pull_request events as JSON to /api/engineering/github/ with a separate secret per repository
+from plane.api.views.github_events.hook_secret(repo). Configure the secrets through a private
+channel. Reprovision subscribers if the Django secret changes. The endpoint accepts signed pings
+and ignores fork PRs. Delivery IDs, payload digests and per-PR event times suppress replay.
+Only one unambiguous work item key is eligible for first discovery. An existing manual link
+wins. Merged events respect the existing completion switch, which defaults to off.

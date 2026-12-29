@@ -141,7 +141,11 @@ def sync_pull(pk, url):
         logger.warning("GitHub returned %s for engineering item %s", response.status_code, pk)
         return
     data = response.json()
-    status = "merged" if data["merged"] else data["state"]
+    apply_pull(pk, url, "merged" if data["merged"] else data["state"])
+
+
+def apply_pull(pk, url, status):
+    repo, number = PR.fullmatch(url).groups()
     with transaction.atomic():
         item = Issue.issue_objects.select_for_update(of=("self",)).get(pk=pk)
         config = EngineeringItem.objects.select_for_update().filter(pk=pk, pull_request=url).first()

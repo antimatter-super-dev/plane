@@ -898,3 +898,33 @@ class EngineeringSession(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["issue"], condition=Q(ended_at=None), name="engineering_one_active_session")
         ]
+
+
+class EngineeringDelivery(models.Model):
+    id = models.UUIDField(primary_key=True)
+    digest = models.CharField(max_length=64, unique=True)
+    repository = models.CharField(max_length=155)
+    number = models.PositiveBigIntegerField()
+    event_time = models.DateTimeField()
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["repository", "number", "event_time"], name="engineering_delivery_order")]
+
+
+class EngineeringJob(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    session = models.OneToOneField(EngineeringSession, null=True, on_delete=models.CASCADE, related_name="job")
+    kind = models.CharField(max_length=16)
+    prompt = models.TextField(blank=True)
+    status = models.CharField(max_length=16, default="queued")
+    output = models.TextField(blank=True)
+    sources = models.JSONField(default=list)
+    events = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "created_at"], name="engineering_job_queue")]

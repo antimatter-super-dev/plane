@@ -1,0 +1,25 @@
+<article class="agent"><h3>Ask the project assistant</h3>
+<p>Get a local AI draft based on open work, blockers and priorities. Check the linked sources before acting.</p>
+<form method="post">{% csrf_token %}
+<label>Project<select name="project_id" required>{% for p in projects %}<option value="{{ p.id }}" {% if request.GET.project_id == p.id|stringformat:"s" %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+<label class="wide">Question<input name="prompt" required maxlength="600" placeholder="What is blocked and what should ship next?"></label>
+<button name="action" value="ask">Ask assistant</button></form>
+<small>To assign a planner or QA reviewer, open a claimable item in <a href="{% url 'engineering-board' slug %}">Work items</a>. Only project admins can approve a run.</small></article>
+<footer><h3>Runs · {{ total }}</h3><a href="{% url 'planning-runs' slug %}">Refresh all runs ↻</a></footer>
+{% for r in results %}<article class="agent">
+<h3>{{ r.project }} · {{ r.agent }} {% if r.key %} · <a href="/{{ slug }}/projects/{{ r.project_id }}/issues/{{ r.item_id }}/">{{ r.key }}</a>{% endif %}</h3>
+<p><span class="tag {% if r.status == 'failed' %}warn{% endif %}">{{ r.status }}</span> <small>Updated {{ r.updated }}</small></p>
+{% if r.prompt %}<b>{{ r.prompt }}</b>{% endif %}
+{% if r.output %}<p>{{ r.output }}</p>{% endif %}
+{% if r.sources %}<details><summary>Sources · {{ r.sources|length }}</summary>{% for i in r.sources %}
+<p><a href="/{{ slug }}/projects/{{ r.project_id }}/issues/{{ i.id }}/">{{ i.key }} · {{ i.name }}</a> {% if i.blocked %}<span class="tag warn">Blocked</span>{% endif %} {{ i.priority }} · {{ i.state }}</p>{% endfor %}</details>{% endif %}
+{% if r.active or r.review %}<form method="post">{% csrf_token %}<input type="hidden" name="job_id" value="{{ r.id }}">
+{% if r.review %}<label class="wide">Review notes or handoff instructions<input name="prompt" maxlength="600"></label>
+<button name="action" value="accept">Accept draft</button>
+{% if r.can_handoff %}<select name="kind" aria-label="Next agent"><option value="qa">QA reviewer</option><option value="plan">Implementation planner</option></select>
+<button name="action" value="handoff">Hand off</button>{% endif %}{% endif %}
+<button name="action" value="cancel">Cancel run</button></form>
+<small>Accepting or cancelling releases the claim. The work item stays open.</small>{% endif %}
+<details><summary>Activity</summary>{% for e in r.events %}<p>{{ e.status }} · {{ e.at }} · {{ e.actor }} {{ e.note }}</p>{% endfor %}</details></article>
+{% empty %}<p>No runs yet.</p>{% endfor %}
+<footer>{% if page > 1 %}<a href="?page={{ page|add:'-1' }}">← Previous</a>{% endif %}{% if page < pages %}<a href="?page={{ page|add:'1' }}">Next →</a>{% endif %}</footer>
