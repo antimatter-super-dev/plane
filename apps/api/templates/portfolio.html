@@ -10,7 +10,7 @@
 <b>{{ r.name }}</b><progress value="{{ r.percent }}" max="100"></progress> {{ r.done }}/{{ r.total }}
 {% if r.target %} · Target {{ r.target|date:"M j, Y" }}{% endif %}{% if r.forecast %} · Forecast {{ r.forecast|date:"M j, Y" }}{% endif %}
 {% if r.blocked %} · {{ r.blocked }} blocked{% endif %}{% if r.late %} · {{ r.late }} late{% endif %}</summary>
-<section><a href="{% url 'planning-runs' slug %}?project_id={{ r.project_id }}">Ask about {{ r.project }} →</a>
+<section>
 {% for i in r.items %}<p><a href="/{{ slug }}/projects/{{ r.project_id }}/issues/{{ i.id }}/">{{ i.key }} · {{ i.name }}</a>
 {% if i.blocked %}<span class="tag warn">Blocked</span>{% endif %} <small>{{ i.priority }} · {{ i.state }} {% if i.due %} · Due {{ i.due }}{% endif %}</small></p>
 {% empty %}<p>No remaining work.</p>{% endfor %}</section></details>

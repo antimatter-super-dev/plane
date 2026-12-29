@@ -146,23 +146,14 @@ From apps/api with the repository's pinned uv, test database and Redis configure
 The opt-in test starts the MCP server over stdio against Django's temporary live server.
 GitHub responses are mocked. The test suite requires no GitHub credentials.
 
-## Portfolio, project assistant and reviewed runs
+## Portfolio
 
 Apply migration 0130. The Portfolio tab groups work by project and active milestone, with a
 separate group for everything else. Forecasts divide remaining items in target-date order by
 project throughput over 28 days. They are estimates and assume roughly equal item sizes.
 Completed epics and their members are counted only at the member level.
 
-Run one worker with `python -m plane.engineering_worker`. It needs the application environment
-and access to a private llama.cpp server named plane-model on port 8080. Use a single slot with
-a 4096-token context. The model needs no credentials, tools or host access. Review generated
-advice against the linked sources. Assistant questions are private to the requester, with up to
-12 ready candidates and blocker counts computed from eligible open work. A project admin can
-approve a planning or QA draft from an unclaimed work item. The job takes an exclusive claim,
-reads task text, and returns its draft for review. Handoff passes instructions and up to 1200
-characters of the previous draft. Accept and cancel release the claim without completing work.
-An interrupted job fails after six minutes when the worker resumes. All transitions are recorded.
-The MCP tools are portfolio, ask_project, agent_runs and manage_run.
+Use the portfolio MCP tool to query this view across accessible projects.
 
 ## Signed GitHub deliveries
 

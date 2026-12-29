@@ -5,5 +5,5 @@ COPY plane/db/migrations/0126_engineering_item.py plane/db/migrations/0127_engin
 COPY plane/db/engineering.py /code/plane/db/
 COPY plane/db/models/issue.py /code/plane/db/models/
 COPY plane/settings/common.py /code/plane/settings/
-COPY plane/engineering_worker.py plane/celery.py plane/urls.py /code/plane/
-COPY templates/engineering.html templates/planning.html templates/portfolio.html templates/runs.html /code/templates/
+COPY plane/celery.py plane/urls.py /code/plane/
+COPY templates/engineering.html templates/planning.html templates/portfolio.html /code/templates/

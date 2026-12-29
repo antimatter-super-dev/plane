@@ -225,9 +225,7 @@ class Board(BoardSession):
                 project__in=visible_projects(request.user, slug), archived=False
             ).order_by("target_date")
         )
-        admins = set(managed_projects(request.user, slug).values_list("pk", flat=True))
         for row in result["results"]:
-            row["admin"] = row["project_id"] in admins
             session = active.get(row["id"])
             row["session"] = session if session and session.project_id == row["project_id"] else None
             row["options"] = [m for m in milestones if m.project_id == row["project_id"]]

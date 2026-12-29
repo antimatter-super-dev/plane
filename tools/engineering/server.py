@@ -186,34 +186,5 @@ def portfolio(project_id: UUID | None = None) -> dict[str, Any]:
     return call("GET", "portfolio/", params={"project_id": str(project_id)} if project_id else {})
 
 
-@mcp.tool()
-def agent_runs(job_id: UUID | None = None, page: int = 1) -> dict[str, Any]:
-    """Read assistant answers, run activity, source links and review requests."""
-    return call("GET", "runs/", params={"job_id": str(job_id)} if job_id else {"page": page})
-
-
-@mcp.tool()
-def ask_project(project_id: UUID, question: str) -> dict[str, Any]:
-    """Queue a read-only local project briefing. Read the answer with agent_runs."""
-    return call("POST", "runs/", json={"action": "ask", "project_id": str(project_id), "prompt": question})
-
-
-@mcp.tool()
-def manage_run(
-    action: Literal["approve", "accept", "handoff", "cancel"],
-    kind: Literal["qa", "plan"] = "plan",
-    item_id: UUID | None = None,
-    job_id: UUID | None = None,
-    instructions: str = "",
-) -> dict[str, Any]:
-    """With explicit approval start a planning or QA draft on item_id. Review or cancel using job_id."""
-    data = {"action": action, "kind": kind, "prompt": instructions}
-    if item_id:
-        data["item_id"] = str(item_id)
-    if job_id:
-        data["job_id"] = str(job_id)
-    return call("POST", "runs/", json=data)
-
-
 if __name__ == "__main__":
     mcp.run()

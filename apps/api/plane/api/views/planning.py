@@ -19,7 +19,7 @@ from rest_framework.response import Response
 
 from plane.api.views.base import BaseAPIView
 from plane.api.views.engineering import BoardSession, accessible, visible_projects
-from plane.api.views.operations import portfolio, jobs, change_job
+from plane.api.views.operations import portfolio
 from plane.db.engineering import key, managed_projects
 from plane.db.models import State
 from plane.db.models.issue import EngineeringItem, EngineeringMilestone, EngineeringSession
@@ -243,7 +243,6 @@ def session_data(row, user, admins):
         "ended_at": row.ended_at,
         "stale": not row.ended_at and row.updated_at < timezone.now() - timedelta(hours=24),
         "mine": row.owner_id == user.pk,
-        "job_id": row.job.id if hasattr(row, "job") else None,
         "admin": row.project_id in admins,
         "pull_request": getattr(getattr(row.issue, "engineering", None), "pull_request", ""),
     }
@@ -259,8 +258,6 @@ def session_change(user, slug, data):
     if session_id:
         if not current or current.pk != session_id or current.project_id != item.project_id:
             raise ValidationError("This session is no longer active.")
-        if hasattr(current, "job"):
-            raise ValidationError("Manage this session from Agent runs.")
         if current.owner_id != user.pk:
             if item.project_id not in admins or values != {"status": "released"}:
                 raise PermissionDenied("Only the owner can update this session. Admins may release it.")
@@ -297,7 +294,7 @@ def session_change(user, slug, data):
 def sessions(user, slug, params):
     rows = EngineeringSession.objects.filter(
         issue_id__in=accessible(user, slug).values("pk"), project_id=F("issue__project_id")
-    ).select_related("project", "issue__project", "issue__engineering", "job")
+    ).select_related("project", "issue__project", "issue__engineering")
     scope = params.get("scope", "active")
     if scope == "history":
         rows = rows.filter(ended_at__isnull=False)
@@ -318,8 +315,8 @@ def sessions(user, slug, params):
     }
 
 
-READ = {"portfolio": portfolio, "runs": jobs, "roadmap": roadmap, "agents": sessions}
-WRITE = {"runs": change_job, "milestones": save_milestone, "assign": assign, "agents": session_change}
+READ = {"portfolio": portfolio, "roadmap": roadmap, "agents": sessions}
+WRITE = {"milestones": save_milestone, "assign": assign, "agents": session_change}
 
 
 class PlanningAPI(BaseAPIView):
@@ -348,8 +345,6 @@ class PlanningBoard(BoardSession):
 
     def post(self, request, slug, section):
         result = WRITE[section](request.user, slug, request.POST)
-        if section == "runs":
-            return redirect("planning-runs", slug=slug)
         if section == "assign":
             return redirect("engineering-board", slug=slug)
         destination = "agents" if section == "agents" else "roadmap"

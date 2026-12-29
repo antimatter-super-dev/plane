@@ -27,7 +27,7 @@ async def run():
     )
     async with stdio_client(settings) as streams, ClientSession(*streams) as client:
         await client.initialize()
-        assert len((await client.list_tools()).tools) == 19
+        assert len((await client.list_tools()).tools) == 16
 
         async def use(tool_name, **kwargs):
             r = await client.call_tool(tool_name, kwargs)

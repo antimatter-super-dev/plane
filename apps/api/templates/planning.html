@@ -16,7 +16,6 @@ textarea{font:inherit;border:1px solid #d6dbe5;border-radius:6px;padding:8px;res
 {% endblock %}
 {% block panel %}
 {% if section == "portfolio" %}{% include "portfolio.html" %}
-{% elif section == "runs" %}{% include "runs.html" %}
 {% elif section == "roadmap" %}
 <form>
 <label class="wide">Project<select name="project_id"><option value="">All projects</option>
@@ -64,8 +63,7 @@ textarea{font:inherit;border:1px solid #d6dbe5;border-radius:6px;padding:8px;res
 <article class="agent"><h3>{{ row.agent }} · <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.item_id }}/">{{ row.key }} {{ row.name }}</a></h3>
 <p><span class="tag">{{ row.status }}</span> Updated {{ row.updated_at }}{% if row.stale %} <span class="tag warn">No update in 24 hours</span>{% endif %}</p>
 {% if row.pull_request %}<a href="{{ row.pull_request }}">Pull request ↗</a>{% endif %}
-{% if row.job_id %}<a href="{% url 'planning-runs' slug %}?job_id={{ row.job_id }}">Open agent run →</a>
-{% elif row.mine and not row.ended_at %}
+{% if row.mine and not row.ended_at %}
 <form method="post" action="{% url 'planning-agents' slug %}">{% csrf_token %}
 <input type="hidden" name="item_id" value="{{ row.item_id }}"><input type="hidden" name="session_id" value="{{ row.id }}">
 <label>Branch<input name="branch" value="{{ row.branch }}" maxlength="255"></label>

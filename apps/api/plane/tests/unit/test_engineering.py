@@ -464,40 +464,15 @@ def test_signed_hook(item, client, monkeypatch):
     assert EngineeringDelivery.objects.count() == IssueLink.objects.count() == 1
 
 
-def test_runs(item, api_key_client, create_user, client):
-    from plane.engineering_worker import run_once
-    from plane.db.models.issue import EngineeringSession
-
-    url = API + "runs/"
-
-    def post(action, **data):
-        return api_key_client.post(url, dict(action=action, **data), format="json")
-
-    args = dict(kind="plan", item_id=str(item.pk))
-    assert post("approve", **args).status_code == 403
-    ProjectMember.objects.filter(project=item.project).update(role=20)
-    job = post("approve", **args).json()
-    assert post("approve", **args).status_code == 400
-    with patch("plane.engineering_worker.generate", return_value="Check requirements"):
-        assert run_once()
-    row = api_key_client.get(url).json()["results"][0]
-    assert row["status"] == "review" and row["sources"][0]["id"] == str(item.pk)
-    assert post("handoff", job_id=job["id"], kind="qa").status_code == 400
-    nxt = post("handoff", job_id=job["id"], kind="qa", prompt="Check risks").json()
-    from plane.engineering_worker import context
-    from plane.db.models.issue import EngineeringJob
-
-    assert context(EngineeringJob.objects.get(pk=nxt["id"]))[1]["examples"][0]["previous_draft"] == "Check requirements"
-    assert post("cancel", job_id=nxt["id"]).status_code == 200
-    assert not run_once() and not EngineeringSession.objects.filter(ended_at=None).exists()
-    assert post("ask", project_id=str(item.project_id), prompt="Summarize").status_code == 200
-    with patch("plane.engineering_worker.generate", return_value="Summary"):
-        assert run_once()
+def test_portfolio_without_model_routes(item, api_key_client, create_user, client):
     client.force_login(create_user)
-    for route in ["runs/", "portfolio/", "agents/", ""]:
-        assert client.get(API.replace("/v1", "") + route).status_code == 200
+    for route in ["portfolio/", "agents/", "roadmap/", ""]:
+        response = client.get(API.replace("/v1", "") + route)
+        assert response.status_code == 200
+        assert b"/engineering/runs/" not in response.content
+        assert b"Approve &amp; run" not in response.content
+    assert api_key_client.post(API + "runs/", {"action": "ask"}, format="json").status_code == 404
     ProjectMember.objects.filter(project=item.project).update(is_active=False)
-    assert api_key_client.get(url).json()["total"] == 0
     assert api_key_client.get(API + "portfolio/").json()["rows"] == []
 
 
@@ -515,17 +490,3 @@ def test_portfolio_forecast(item, api_key_client):
     Issue.objects.filter(pk=other.pk).update(completed_at=timezone.now())
     r = api_key_client.get(url).json()["rows"][0]
     assert r["forecast"] == (today + timedelta(days=28)).isoformat() and r["status"] == "At risk"
-
-
-def test_briefing_uses_only_verified_sources():
-    from plane.engineering_worker import briefing
-
-    sources = [dict(key="A-1", blocked=True, name="Later"), dict(key="A-2", blocked=False, name="First")]
-    result = briefing(
-        sources,
-        {"eligible": 2},
-        '{"actions":[{"key":"A-1","reason":"Start now"},'
-        '{"key":"A-3","reason":"Unknown"},{"key":"A-2","reason":"Incorrectly blocked"}]}',
-    )
-    assert "Blocked · A-1" in result and "A-2 · First" in result
-    assert "Start now" not in result and "Unknown" not in result and "Incorrectly" not in result
