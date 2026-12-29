@@ -23,6 +23,7 @@ from django.utils.text import slugify
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError, PermissionDenied
 
+from plane.api.views import shipping
 from plane.api.views.engineering import BoardSession, accessible, visible_projects
 from plane.api.views.delivery import project_for, uid
 from plane.db.engineering import key, managed_projects
@@ -48,6 +49,11 @@ PAGES = {
     "dashboard": "Dashboards",
     "graph": "Dependencies",
     "github": "GitHub",
+    "actions": "Actions & reviews",
+    "ready": "Release readiness",
+    "forms": "Work item templates",
+    "runs": "Automation history",
+    "updates": "Upstream",
     "docs": "AppFlowy",
     "alerts": "Notifications",
     "portal": "Client portal",
@@ -207,6 +213,23 @@ class Hub(BoardSession):
                     chosen=chosen,
                     metrics=list(metrics(items, chosen, ZoneInfo(p.timezone))),
                 )
+            elif page in ("actions", "ready"):
+                rows, standalone = shipping.evidence(p, items)
+                if page == "ready":
+                    ctx["gates"] = list(shipping.readiness(p, items, rows))
+                else:
+                    ctx.update(evidence=rows, standalone=standalone)
+            elif page == "forms":
+                ctx["forms"] = shipping.FORMS
+            elif page == "runs" and admin:
+                ctx["failures"] = list(shipping.history(p, items))
+                ctx["runs"] = (
+                    shipping.EngineeringRun.objects.filter(rule__project=p, issue__in=items)
+                    .select_related("issue", "rule")
+                    .order_by("-applied_at")[:100]
+                )
+            elif page == "updates" and admin:
+                ctx["upstream"] = cache.get("engineering-upstream")
             elif page == "graph":
                 ctx.update(graph(items))
             elif page == "docs":
@@ -220,10 +243,11 @@ class Hub(BoardSession):
                 can_manage = admin and (
                     not operator or (operator == str(user.pk) and slug == os.getenv("PLANE_GITHUB_WORKSPACE"))
                 )
+                catalog = catalog_for(user, p) if can_manage else {}
                 ctx.update(
                     can_manage=can_manage,
-                    catalog=sorted(catalog_for(user, p), key=str.lower) if can_manage else [],
-                    repo=repository(p),
+                    catalog=sorted(catalog, key=str.lower),
+                    repo=shipping.match_repo(p, catalog, repository(p)),
                     links=EngineeringRemote.objects.filter(project=p, issue__in=items).select_related("issue")
                     if can_manage
                     else [],
@@ -243,7 +267,13 @@ class Hub(BoardSession):
         p = project_for(user, slug, data, admin=admin, lock=True)
         items = accessible(user, slug).filter(project=p)
         opts = dict(project_id=str(p.pk))
-        if action in ("panel", "remove_panel"):
+        if action == "template_item":
+            item = shipping.create_from_template(user, p, data)
+            return redirect(f"/{slug}/projects/{p.pk}/issues/{item.pk}/")
+        elif action == "retry_rule":
+            shipping.retry(p, items, data)
+            opts["page"] = "runs"
+        elif action in ("panel", "remove_panel"):
             opts["page"] = "dashboard"
             if action == "remove_panel":
                 get_object_or_404(

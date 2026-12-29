@@ -185,6 +185,9 @@ def build_event(project_id, repo, event, payload):
         return
     revisions = EngineeringBuild.objects.filter(project=project, kind="revision")
     refs.update(revisions.filter(sha=sha).values_list("pull_request", flat=True))
+    if not refs and event in ("workflow_run", "deployment_status"):
+        # Keep the latest unassociated event per workflow or environment.
+        save_build(project, "", event, name, sha, status, when, link)
     for url in refs:
         if not EngineeringItem.objects.filter(issue__project=project, pull_request=url).exists():
             continue

@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from plane.db.models import Issue, IssueLink, Project, State
 from plane.db.models.issue import EngineeringItem, EngineeringRule
-from plane.db.engineering import apply_rule, candidates
+from plane.db.engineering import run_checked, candidates
 from plane.db.models.state import StateGroup
 
 logger = logging.getLogger("plane.worker")
@@ -201,9 +201,68 @@ def refresh_engineering():
     ).order_by("pk"):
         try:
             for pk in candidates(rule).order_by("pk").values_list("pk", flat=True)[:200]:
-                apply_rule(rule.pk, pk)
+                run_checked(rule, pk)
         except Exception:
             logger.exception("Could not evaluate engineering rule %s", rule.pk)
     from plane.bgtasks.engineering_notifications import notify
 
     notify()
+    if os.getenv("PLANE_CHECK_UPSTREAM") == "1":
+        check_upstream()
+
+
+def upstream_report(get):
+    base = "v1.5.3"
+    tag = get("releases/latest")["tag_name"]
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError("Unexpected release tag")
+    report = dict(base=base, tag=tag, checked=timezone.now(), paths=[], status="Running the latest stable base")
+    if base == tag:
+        return report
+    diff = get(f"compare/{base}...{tag}")
+    files = diff["files"]
+    sensitive = (
+        "apps/api/plane/db/migrations/",
+        "apps/api/plane/api/views/",
+        "apps/api/plane/bgtasks/",
+        "apps/api/plane/db/models/issue.py",
+        "apps/api/plane/celery.py",
+        "apps/api/plane/settings/",
+        "apps/api/plane/urls.py",
+        "apps/api/templates/",
+        "apps/web/components/workspace/sidebar/",
+        "packages/i18n/",
+        "pnpm-",
+        "deployments/",
+        "apps/api/uv.lock",
+        "apps/api/pyproject.toml",
+    )
+    report["paths"] = sorted(
+        {f[k] for f in files for k in ("filename", "previous_filename") if f.get(k, "").startswith(sensitive)}
+    )
+    report["status"] = (
+        "Update available · review sensitive paths"
+        if report["paths"]
+        else "Update available · no sensitive paths detected"
+    )
+    if len(files) >= 300 or diff.get("status") != "ahead":
+        report["status"] = "Incomplete comparison · manual review required"
+    return report
+
+
+def check_upstream():
+    from django.core.cache import cache
+
+    def get(path):
+        response = requests.get(
+            "https://api.github.com/repos/makeplane/plane/" + path, timeout=10, allow_redirects=False
+        )
+        response.raise_for_status()
+        return response.json()
+
+    if cache.add("engineering-upstream-poll", True, timeout=86400):
+        try:
+            cache.set("engineering-upstream", upstream_report(get), timeout=172800)
+        except Exception:
+            cache.set("engineering-upstream-poll", True, timeout=3600)
+            logger.exception("Could not compare upstream Plane release")

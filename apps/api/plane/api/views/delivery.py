@@ -3,13 +3,14 @@
 # See the LICENSE file for details.
 
 from collections import defaultdict
+from statistics import median
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Min
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -19,6 +20,7 @@ from plane.api.views.engineering import accessible, visible_projects
 from plane.db.engineering import key, managed_projects
 from plane.db.models.cycle import Cycle, CycleIssue
 from plane.db.models.issue import (
+    IssueActivity,
     EngineeringDeployment,
     EngineeringMilestone,
     EngineeringRelease,
@@ -63,6 +65,19 @@ def sprint_rows(user, slug, params):
         Cycle.objects.filter(project=p, archived_at=None).select_related("sprint_plan").order_by("start_date", "pk")
     )
     items = accessible(user, slug).filter(project=p).select_related("estimate_point").exclude(state__group="cancelled")
+    from plane.db.models import State
+
+    starts = dict(
+        IssueActivity.objects.filter(
+            issue__in=items,
+            project=p,
+            field="state",
+            new_identifier__in=State.objects.filter(project=p, group="started").values("pk"),
+        )
+        .values("issue_id")
+        .annotate(began=Min("created_at"))
+        .values_list("issue_id", "began")
+    )
     by_id = {i.pk: i for i in items}
     members = defaultdict(list)
     for link in CycleIssue.objects.filter(project=p, issue_id__in=by_id).order_by("created_at"):
@@ -110,9 +125,28 @@ def sprint_rows(user, slug, params):
             peak = max(1, max(x["remaining"] for x in chart))
             for x in chart:
                 x["height"] = round(100 * x["remaining"] / peak)
+        times = [
+            (by_id[t["id"]].completed_at - starts[t["id"]]).total_seconds() / 86400
+            for t in tasks
+            if t["completed"]
+            and start
+            and end
+            and start <= t["completed"] <= min(end, today)
+            and t["id"] in starts
+            and starts[t["id"]] <= by_id[t["id"]].completed_at
+        ]
+        finished = sum(
+            bool(t["completed"] and start and end and start <= t["completed"] <= min(end, today)) for t in tasks
+        )
+        scope = len(tasks) + len(plan.transfers)
         rows.append(
             dict(
                 id=c.pk,
+                finished=finished,
+                scope=scope,
+                rate=round(100 * finished / scope) if scope else None,
+                cycle_days=round(median(times), 1) if times else None,
+                measured=len(times),
                 name=c.name,
                 start=start,
                 end=end,

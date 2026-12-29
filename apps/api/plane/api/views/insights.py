@@ -43,6 +43,9 @@ PAGES = {
     "kits": "Templates",
 }
 KITS = {
+    "SaaS MVP": ("Customer validation", "Core product", "Pilot acceptance"),
+    "Mobile release": ("Device testing", "Beta distribution", "Store submission"),
+    "Infrastructure rollout": ("Restore rehearsal", "Staged rollout", "Production verification"),
     "Product launch": ("Discovery", "Implementation", "Launch readiness"),
     "Operations": ("Inventory", "Maintenance", "Recovery drill"),
     "Pilot": ("Onboarding", "Pilot rollout", "Feedback"),
@@ -104,7 +107,10 @@ def provision(user, slug, data):
             EngineeringEvent.objects.create(
                 project=project, issue=issue, actor=user, source="User", summary=f"Applied {kit} template · {name}"
             )
-    for trigger, action in [("blocked", "high"), ("overdue", "urgent")]:
+    rules = [("blocked", "high"), ("overdue", "urgent")]
+    if kit in ("Mobile release", "Infrastructure rollout", "SaaS MVP"):
+        rules.append(("failed_ci", "high"))
+    for trigger, action in rules:
         EngineeringRule.objects.get_or_create(
             project=project, trigger=trigger, action=action, defaults={"created_by": user}
         )

@@ -251,7 +251,7 @@ def apply_rule(rule_id, pk):
         group = {"start": "started", "complete": "completed"}[rule.action]
         state = State.objects.filter(project=rule.project, group=group).order_by("sequence").first()
         if not state:
-            return
+            raise ValidationError("Workflow target state missing")
         before, after = item.state.name if item.state else "", state.name
         item.state = state
     item.save(disable_auto_set_user=True)
@@ -289,4 +289,21 @@ def apply_rule(rule_id, pk):
                     "new_value": after,
                 },
             },
+        )
+
+
+def run_checked(rule, pk):
+    """Persist failures outside the rolled-back action, continuing the batch."""
+    from plane.db.models.issue import EngineeringEvent
+    import logging
+
+    try:
+        apply_rule(rule.pk, pk)
+    except Exception as exc:
+        logging.getLogger("plane.worker").exception("Engineering rule %s failed", rule.pk)
+        EngineeringEvent.objects.create(
+            project=rule.project,
+            issue_id=pk,
+            source="Rule failure",
+            summary=f"{rule.pk} · {rule.trigger} → {rule.action} · {type(exc).__name__}",
         )

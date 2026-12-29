@@ -252,3 +252,23 @@ issue or branch. A repository ID change suspends the link until reconnection.
 Each item has a single repository. Disconnect before switching. Repository discovery
 does not enroll projects in CI or create work items. Without an operator configured,
 the existing PLANE_HOOKS project defaults remain available in the UI.
+
+### Delivery checks
+
+In the hub, Actions & reviews groups signed check, workflow and deployment events by
+linked PR. Latest unassociated workflows and environments appear separately. The
+private polling bridge may cache reduced review summaries at engineering-reviews:<project UUID>
+for 30 minutes, keyed by PR URL. An approval applies only to its reviewed head.
+The release view is advisory. It checks non-cancelled work by milestone, blockers,
+PR state and current CI evidence. Unlinked work is counted separately from PR coverage.
+
+Admins can create labeled tasks from four structured forms and apply three additional
+project kits under Insights. Sprint summaries measure completion in the sprint window,
+including carried work in scope. Median cycle time uses recorded starts only.
+Automation history stores failure classes in the existing event log. Retry re-enters
+the locked evaluator, retaining permission checks and the unique rule and issue constraint.
+
+Set PLANE_CHECK_UPSTREAM=1 on the scheduled worker to check the public stable release
+daily. Update the comparison base in upstream_report when changing the image base.
+The report highlights sensitive paths and warns about truncated or divergent comparisons.
+No upgrade or deploy is automatic. This overlay requires migration 0134.

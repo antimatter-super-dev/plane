@@ -3,6 +3,9 @@
 {% elif section == "sprints" %}
 <h2>{{ project }} · Sprint planning</h2>
 <p>Average velocity · {% if velocity != None %}{{ velocity }} points over the last three completed cycles or fewer{% else %}Available after the first cycle ends{% endif %}</p>
+{% if rows %}<details open><summary>Completion trends · by sprint</summary>
+{% for r in rows %}<p><b>{{ r.name }}</b> · {{ r.velocity }} points · {% if r.rate != None %}<progress aria-label="{{ r.name }} completion" max="100" value="{{ r.rate }}"></progress> {{ r.rate }}% ({{ r.finished }}/{{ r.scope }}){% else %}No scope{% endif %} · Median cycle time {% if r.measured %}{{ r.cycle_days }} days ({{ r.measured }} measured){% else %}unavailable{% endif %}</p>{% endfor %}
+<small>Counts completions during each sprint. Scope includes carryovers. Cycle time starts at the first recorded In Progress transition.</small></details>{% endif %}
 {% if admin %}<details><summary>+ Plan a cycle</summary>
 <form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ project_id }}">
 <label>Name<input name="name" required maxlength="100"></label><label>Start<input type="date" name="start" required></label><label>End<input type="date" name="end" required></label>

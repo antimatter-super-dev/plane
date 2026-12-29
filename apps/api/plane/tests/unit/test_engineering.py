@@ -700,6 +700,9 @@ def test_linked_checks(item, client, create_user, monkeypatch):
     run.update(updated_at="2026-12-26T00:00:00Z", conclusion="success")
     assert send().status_code == 204
     assert EngineeringBuild.objects.get().status == "failure"
+    run.update(pull_requests=[], name="Main branch")
+    assert send().status_code == 204
+    assert EngineeringBuild.objects.get(pull_request="").name == "Main branch"
     client.force_login(create_user)
     assert b"failure" in client.get(API.replace("/v1", "")).content
 
@@ -932,3 +935,71 @@ def test_account_catalog(item, create_user, client, monkeypatch):
     monkeypatch.setenv("PLANE_GITHUB_OPERATOR", "other")
     assert repo.encode() not in client.get(HUB, dict(page="github")).content
     assert client.post(HUB, form).status_code == 400
+
+
+def test_shipping_pages(item, client, create_user):
+    from plane.api.views.shipping import match_repo
+    from plane.db.models.issue import EngineeringRule, EngineeringRun, EngineeringEvent, EngineeringBuild
+    from plane.db.engineering import run_checked
+    from django.utils import timezone
+
+    client.force_login(create_user)
+    p = item.project
+    data = {"project_id": p.pk}
+    assert match_repo(p, ["owner/demo"], None) == "owner/demo"
+    assert match_repo(p, ["owner/demo", "other/demo"], None) is None
+    assert match_repo(p, ["owner/demo"], "owner/old") is None
+    assert (
+        client.post(HUB, dict(data, action="template_item", kind="Bug", name="Example", priority="high")).status_code
+        == 404
+    )
+    ProjectMember.objects.filter(project=p).update(role=20)
+    EngineeringItem.objects.create(issue=item, pull_request=PR, pull_state="open")
+    EngineeringBuild.objects.create(
+        project=p,
+        pull_request=PR,
+        sha="a" * 40,
+        kind="workflow_run",
+        name="Build",
+        status="success",
+        observed=timezone.now(),
+    )
+    for page in ["actions", "ready", "updates", "runs", "forms"]:
+        response = client.get(HUB, dict(data, page=page))
+        assert response.status_code == 200
+        if page == "ready":
+            assert b"No current CI evidence" in response.content
+    assert (
+        client.post(
+            HUB, dict(data, action="template_item", kind="Bug", name="Example", priority="high", answer0="<script>")
+        ).status_code
+        == 302
+    )
+    assert "&lt;script&gt;" in Issue.objects.get(name="Example").description_html
+    rule = EngineeringRule.objects.create(
+        project=p, created_by=create_user, trigger="overdue", action="urgent", enabled=True
+    )
+    Issue.objects.filter(pk=item.pk).update(target_date=date(2001, 1, 1))
+    with patch("plane.db.engineering.apply_rule", side_effect=ValueError("private")):
+        run_checked(rule, item.pk)
+    failure = EngineeringEvent.objects.get(source="Rule failure")
+    assert "private" not in failure.summary
+    assert b"Retry" in client.get(HUB, dict(data, page="runs")).content
+    for _ in range(2):
+        assert client.post(HUB, dict(data, action="retry_rule", event=failure.pk)).status_code == 302
+    assert EngineeringRun.objects.filter(rule=rule).count() == 1
+
+
+def test_upstream_report():
+    from plane.bgtasks.engineering import upstream_report
+
+    get = Mock(
+        side_effect=[{"tag_name": "v1.6.0"}, {"files": [{"filename": "apps/api/plane/urls.py"}], "status": "ahead"}]
+    )
+    assert upstream_report(get)["paths"] == ["apps/api/plane/urls.py"]
+    assert (
+        "Incomplete"
+        in upstream_report(
+            Mock(side_effect=[{"tag_name": "v1.6.0"}, {"files": [{"filename": "foo"}] * 300, "status": "ahead"}])
+        )["status"]
+    )

@@ -109,6 +109,7 @@ def bridge():
     if not operator or operator != os.getenv("PLANE_GITHUB_OPERATOR"):
         raise PermissionError("Operator mismatch")
     mapping = config["catalog"]
+    cache.set("engineering-private:" + operator, config.get("private", []), timeout=1800)
     cache.set("engineering-github:" + operator, mapping, timeout=1800)
 
     def dispatch(repo, action, **params):
