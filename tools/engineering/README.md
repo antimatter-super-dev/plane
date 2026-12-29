@@ -241,3 +241,14 @@ diverge, choose the source again. Disconnecting removes the link without deletin
 branch or issue. A separate host process must implement the stdin bridge in
 `plane/db/engineering_remote.py`. Keep credentials outside Plane. PR webhooks and
 read-only discovery do not authorize writes.
+
+### Repository catalog
+
+With migration 0134, configure PLANE_GITHUB_WORKSPACE and PLANE_GITHUB_OPERATOR
+(the workspace slug and trusted project administrator UUID) on the API and worker.
+The host bridge supplies a catalog of repository full names and numeric GitHub IDs.
+Plane caches it for 30 minutes. Only the operator can select a repository for an
+issue or branch. A repository ID change suspends the link until reconnection.
+Each item has a single repository. Disconnect before switching. Repository discovery
+does not enroll projects in CI or create work items. Without an operator configured,
+the existing PLANE_HOOKS project defaults remain available in the UI.

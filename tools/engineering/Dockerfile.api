@@ -1,7 +1,7 @@
 FROM makeplane/plane-backend:v1.5.3@sha256:089694ff9a074367a621fcf535d5b855b8a15d03cdac77fd3ff0c50a44030f6a
 COPY plane/api/views/hub.py plane/api/views/insights.py plane/api/views/delivery.py plane/api/views/engineering.py plane/api/views/planning.py plane/api/views/operations.py plane/api/views/github_events.py /code/plane/api/views/
 COPY plane/bgtasks/engineering_notifications.py plane/bgtasks/engineering.py /code/plane/bgtasks/
-COPY plane/db/migrations/0133_engineering_hub.py plane/db/migrations/0132_engineering_insights.py plane/db/migrations/0126_engineering_item.py plane/db/migrations/0127_engineering_discovery.py plane/db/migrations/0128_engineering_workflows.py plane/db/migrations/0129_engineering_planning.py plane/db/migrations/0130_engineering_operations.py plane/db/migrations/0131_engineering_delivery.py /code/plane/db/migrations/
+COPY plane/db/migrations/0134_engineering_repository_id.py plane/db/migrations/0133_engineering_hub.py plane/db/migrations/0132_engineering_insights.py plane/db/migrations/0126_engineering_item.py plane/db/migrations/0127_engineering_discovery.py plane/db/migrations/0128_engineering_workflows.py plane/db/migrations/0129_engineering_planning.py plane/db/migrations/0130_engineering_operations.py plane/db/migrations/0131_engineering_delivery.py /code/plane/db/migrations/
 COPY plane/db/engineering_remote.py plane/db/engineering.py /code/plane/db/
 COPY plane/db/models/issue.py /code/plane/db/models/
 COPY plane/settings/common.py /code/plane/settings/

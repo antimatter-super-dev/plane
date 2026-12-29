@@ -141,16 +141,30 @@ def text(data, k, n):
     return serializers.CharField(max_length=n).run_validation(data.get(k))
 
 
+def catalog_for(user, p):
+    operator = os.getenv("PLANE_GITHUB_OPERATOR")
+    if operator:
+        if operator != str(user.pk) or p.workspace.slug != os.getenv("PLANE_GITHUB_WORKSPACE"):
+            return {}
+        return cache.get("engineering-github:" + operator, {})
+    default = repository(p)
+    return {default: None} if default else {}
+
+
 def remote_action(user, p, item, data, action):
-    repo = repository(p)
-    if not repo:
-        raise ValidationError("No repository mapped to this project.")
+    catalog = catalog_for(user, p)
+    repo = data.get("repository") or repository(p)
     q = EngineeringRemote.objects.select_for_update().filter(project=p, issue=item)
     if action == "disconnect":
+        operator = os.getenv("PLANE_GITHUB_OPERATOR")
+        if operator and operator != str(user.pk):
+            raise PermissionDenied()
         q.delete()
         return
-    row = q.first() or EngineeringRemote(project=p, issue=item, repository=repo)
-    if row.repository != repo:
+    if repo not in catalog:
+        raise ValidationError("Select an available repository from the GitHub App.")
+    row = q.first() or EngineeringRemote(project=p, issue=item, repository=repo, repository_id=catalog[repo])
+    if row.repository != repo or row.repository_id != catalog[repo]:
         raise ValidationError("The repository mapping changed. Disconnect before reconnecting.")
     row.owner = user
     if action == "branch":
@@ -202,11 +216,17 @@ class Hub(BoardSession):
                     .select_related("issue")
                 )
             elif page == "github":
+                operator = os.getenv("PLANE_GITHUB_OPERATOR")
+                can_manage = admin and (
+                    not operator or (operator == str(user.pk) and slug == os.getenv("PLANE_GITHUB_WORKSPACE"))
+                )
                 ctx.update(
+                    can_manage=can_manage,
+                    catalog=sorted(catalog_for(user, p), key=str.lower) if can_manage else [],
                     repo=repository(p),
-                    links=EngineeringRemote.objects.filter(
-                        project=p, issue__in=items, repository=repository(p)
-                    ).select_related("issue"),
+                    links=EngineeringRemote.objects.filter(project=p, issue__in=items).select_related("issue")
+                    if can_manage
+                    else [],
                 )
             elif page == "alerts":
                 ctx["subscriptions"] = EngineeringSubscription.objects.filter(project=p, owner=user)

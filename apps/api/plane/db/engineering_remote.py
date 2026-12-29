@@ -5,6 +5,8 @@
 """Private GitHub bridge. The host supplies operations, never credentials."""
 
 import json
+import os
+from django.core.cache import cache
 
 from django.db import transaction
 from django.db.models import F
@@ -65,7 +67,7 @@ def reconcile(row, item, call):
 
 
 @transaction.atomic
-def process(pk, mapping, dispatch):
+def process(pk, mapping, dispatch, operator=None):
     row = (
         EngineeringRemote.objects.select_for_update(skip_locked=True, of=("self",))
         .select_related("project__workspace", "owner")
@@ -75,7 +77,16 @@ def process(pk, mapping, dispatch):
     if not row:
         return
     if (
-        mapping.get(row.repository) != str(row.project_id)
+        (not operator and mapping.get(row.repository) != str(row.project_id))
+        or (
+            operator
+            and (
+                str(row.owner_id) != operator
+                or row.project.workspace.slug != os.getenv("PLANE_GITHUB_WORKSPACE")
+                or not row.repository_id
+                or mapping.get(row.repository) != row.repository_id
+            )
+        )
         or not managed_projects(row.owner, row.project.workspace.slug).filter(pk=row.project_id).exists()
     ):
         row.status = "Authorization changed · reconnect"
@@ -84,12 +95,21 @@ def process(pk, mapping, dispatch):
     item = Issue.issue_objects.select_for_update(of=("self",)).filter(pk=row.issue_id, project=row.project).first()
     if not item or not item.state:
         return
-    row.status = reconcile(row, item, lambda action, **kwargs: dispatch(row.repository, action, **kwargs))
+    row.status = reconcile(
+        row,
+        item,
+        lambda action, **kwargs: dispatch(row.repository, action, project_code=row.project.identifier, **kwargs),
+    )
     row.save()
 
 
 def bridge():
-    mapping = json.loads(input())
+    config = json.loads(input())
+    operator = config["operator"]
+    if not operator or operator != os.getenv("PLANE_GITHUB_OPERATOR"):
+        raise PermissionError("Operator mismatch")
+    mapping = config["catalog"]
+    cache.set("engineering-github:" + operator, mapping, timeout=1800)
 
     def dispatch(repo, action, **params):
         print(json.dumps(dict(repo=repo, action=action, **params)), flush=True)
@@ -100,7 +120,7 @@ def bridge():
 
     for pk in EngineeringRemote.objects.filter(project_id=F("issue__project_id")).values_list("pk", flat=True):
         try:
-            process(pk, mapping, dispatch)
+            process(pk, mapping, dispatch, operator)
         except Exception:
             EngineeringRemote.objects.filter(pk=pk).update(status="Sync failed · check access and retry")
     print('{"done":true}', flush=True)

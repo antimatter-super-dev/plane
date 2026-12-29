@@ -904,3 +904,31 @@ def test_confirm_digest(item, create_user, client):
     assert client.post(HUB, form).status_code == 302
     assert decrypt_data(EngineeringSubscription.objects.get().secret) == create_user.email
     assert client.post(HUB, form).status_code == 400
+
+
+def test_account_catalog(item, create_user, client, monkeypatch):
+    from plane.db.engineering_remote import bridge, process
+    from plane.db.models.issue import EngineeringRemote
+    import json
+
+    user = str(create_user.pk)
+    repo = "example/future"
+    monkeypatch.setenv("PLANE_GITHUB_OPERATOR", user)
+    monkeypatch.setenv("PLANE_GITHUB_WORKSPACE", item.project.workspace.slug)
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    client.force_login(create_user)
+    with patch("builtins.input", return_value=json.dumps(dict(operator=user, catalog={repo: 77}))):
+        bridge()
+    assert repo.encode() in client.get(HUB, dict(page="github")).content
+    form = dict(action="branch", item=item.pk, project_id=item.project_id, repository=repo)
+    assert client.post(HUB, form).status_code == 302
+    row = EngineeringRemote.objects.get()
+    assert row.repository_id == 77
+    call = Mock()
+    process(row.pk, {repo: 78}, call, user)
+    call.assert_not_called()
+    process(row.pk, {repo: 77}, call, user)
+    call.assert_called_once()
+    monkeypatch.setenv("PLANE_GITHUB_OPERATOR", "other")
+    assert repo.encode() not in client.get(HUB, dict(page="github")).content
+    assert client.post(HUB, form).status_code == 400

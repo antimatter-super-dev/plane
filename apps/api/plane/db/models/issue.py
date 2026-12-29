@@ -1056,6 +1056,7 @@ class EngineeringRemote(models.Model):
     issue = models.OneToOneField(Issue, on_delete=models.CASCADE)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     repository = models.CharField(max_length=155)
+    repository_id = models.PositiveBigIntegerField(null=True)
     number = models.PositiveBigIntegerField(null=True)
     baseline = models.JSONField(default=dict)
     direction = models.CharField(max_length=10, blank=True)
