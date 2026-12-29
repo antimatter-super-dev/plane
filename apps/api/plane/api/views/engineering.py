@@ -242,6 +242,8 @@ class Board(BoardSession):
                 "slug": slug,
                 "projects": managed_projects(request.user, slug),
                 "rules": rules(request.user, slug),
+                "groups": ["backlog", "unstarted", "started"],
+                "priorities": ["none", "low", "medium", "high", "urgent"],
                 "triggers": TRIGGERS,
                 "actions": ACTIONS,
                 "cadences": CADENCES,
@@ -287,6 +289,11 @@ class Board(BoardSession):
 
 
 class RuleSpec(serializers.Serializer):
+    priority_filter = serializers.ChoiceField(
+        choices=["urgent", "high", "medium", "low", "none"], allow_blank=True, default=""
+    )
+    group_filter = serializers.ChoiceField(choices=["backlog", "unstarted", "started"], allow_blank=True, default="")
+    notify = serializers.BooleanField(default=False)
     project_id = serializers.UUIDField()
     trigger = serializers.ChoiceField(choices=TRIGGERS)
     action = serializers.ChoiceField(choices=ACTIONS)
@@ -322,6 +329,9 @@ def rules(user, slug):
                 "trigger": rule.trigger,
                 "action": rule.action,
                 "enabled": rule.enabled,
+                "priority_filter": rule.priority_filter,
+                "group_filter": rule.group_filter,
+                "notify": rule.notify,
                 "description": f"{TRIGGERS[rule.trigger]} → {ACTIONS[rule.action]}",
                 "match_count": matches.count(),
                 "preview": [key(i) for i in matches[:10]],
@@ -340,6 +350,24 @@ def configure(user, slug, data):
     if "rule_id" in data:
         pk = serializers.IntegerField(min_value=1).run_validation(data["rule_id"])
         rule = get_object_or_404(EngineeringRule.objects.select_for_update().filter(project__in=projects), pk=pk)
+        if "trigger" in data:
+            if rule.enabled:
+                raise serializers.ValidationError("Pause the rule before editing.")
+            spec = RuleSpec(data={**{k: data.get(k) for k in data}, "project_id": str(rule.project_id)})
+            spec.is_valid(raise_exception=True)
+            values = spec.validated_data
+            get_object_or_404(projects.select_for_update(), pk=rule.project_id)
+            if (
+                EngineeringRule.objects.filter(project=rule.project, trigger=values["trigger"], action=values["action"])
+                .exclude(pk=pk)
+                .exists()
+            ):
+                raise serializers.ValidationError("That trigger and action already exist. Edit the existing rule.")
+            for k, v in values.items():
+                setattr(rule, k, v)
+            rule.created_by = user
+            rule.save()
+            return rule.pk
         rule.enabled = serializers.BooleanField().run_validation(data.get("enabled"))
         if rule.enabled:
             rule.created_by = user
@@ -347,8 +375,18 @@ def configure(user, slug, data):
     else:
         spec = RuleSpec(data=data)
         spec.is_valid(raise_exception=True)
-        get_object_or_404(projects, pk=spec.validated_data["project_id"])
-        rule, _ = EngineeringRule.objects.get_or_create(**spec.validated_data, defaults={"created_by": user})
+        values = spec.validated_data
+        project = get_object_or_404(projects.select_for_update(), pk=values.pop("project_id"))
+        rule, created = EngineeringRule.objects.get_or_create(
+            project=project,
+            trigger=values.pop("trigger"),
+            action=values.pop("action"),
+            defaults={"created_by": user, **values},
+        )
+        if not created and any(k in data and getattr(rule, k) != v for k, v in values.items()):
+            raise serializers.ValidationError(
+                "That trigger and action already exist. Pause the rule and edit its conditions."
+            )
     return rule.pk
 
 
@@ -364,4 +402,4 @@ class RulesAPI(BaseAPIView):
 class BoardRules(BoardSession):
     def post(self, request, slug):
         configure(request.user, slug, request.POST)
-        return redirect(reverse("engineering-board", kwargs={"slug": slug}) + "?rules=1")
+        return redirect(reverse("engineering-board", kwargs={"slug": slug}) + "?rules=1#workflows")

@@ -175,6 +175,10 @@ def candidates(rule):
         .exclude(state__group__in=["completed", "cancelled"])
         .exclude(pk__in=rule.runs.values("issue_id"))
     )
+    if rule.priority_filter:
+        items = items.filter(priority=rule.priority_filter)
+    if rule.group_filter:
+        items = items.filter(state__group=rule.group_filter)
     if rule.trigger == "blocked":
         items = items.filter(blocked=True)
     elif rule.trigger == "cleared":
@@ -231,4 +235,38 @@ def apply_rule(rule_id, pk):
         before, after = item.state.name if item.state else "", state.name
         item.state = state
     item.save(disable_auto_set_user=True)
-    EngineeringRun.objects.create(rule=rule, issue=item, before=before, after=after)
+    event = EngineeringRun.objects.create(rule=rule, issue=item, before=before, after=after)
+    if rule.notify:
+        from plane.db.models import Notification
+
+        title = f"{key(item)} · {before} → {after}"
+        Notification.objects.create(
+            workspace=rule.project.workspace,
+            project=rule.project,
+            receiver=rule.created_by,
+            sender="in_app:issue_activities:updated",
+            triggered_by=rule.created_by,
+            entity_identifier=item.pk,
+            entity_name="issue",
+            title=title,
+            message=title,
+            message_stripped=title,
+            data={
+                "issue": {
+                    "id": str(item.pk),
+                    "name": item.name,
+                    "identifier": rule.project.identifier,
+                    "sequence_id": item.sequence_id,
+                    "state_name": item.state.name if item.state else "",
+                    "state_group": item.state.group if item.state else "",
+                },
+                "issue_activity": {
+                    "id": str(event.pk),
+                    "verb": "updated",
+                    "actor": str(rule.created_by_id),
+                    "field": "priority" if rule.action in ("high", "urgent") else "state",
+                    "old_value": before,
+                    "new_value": after,
+                },
+            },
+        )

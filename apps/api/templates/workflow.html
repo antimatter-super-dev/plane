@@ -1,0 +1,12 @@
+<form class="flow" method="post" action="{% url 'engineering-rules' slug %}">{% csrf_token %}
+{% if rule %}<input type="hidden" name="rule_id" value="{{ rule.id }}">{% endif %}
+<fieldset><legend>1 · When</legend>
+{% if not rule %}<label>Project<select name="project_id">{% for p in projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select></label>{% endif %}
+<label>Trigger<select name="trigger">{% for id,label in triggers.items %}<option value="{{ id }}" {% if rule.trigger == id %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></fieldset>
+<fieldset><legend>2 · Only if</legend>
+<label>State group<select name="group_filter"><option value="">Any open state</option>{% for g in groups %}<option {% if rule.group_filter == g %}selected{% endif %}>{{ g }}</option>{% endfor %}</select></label>
+<label>Priority<select name="priority_filter"><option value="">Any priority</option>{% for g in priorities %}<option {% if rule.priority_filter == g %}selected{% endif %}>{{ g }}</option>{% endfor %}</select></label></fieldset>
+<fieldset><legend>3 · Then</legend>
+<label>Action<select name="action">{% for id,label in actions.items %}<option value="{{ id }}" {% if rule.action == id %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label><span><input type="checkbox" name="notify" value="true" {% if rule.notify %}checked{% endif %}> Notify enabling admin in Plane</span></label></fieldset>
+<footer><small>Runs once per item, including after edits</small><button>{% if rule %}Save &amp; preview{% else %}Preview rule{% endif %}</button></footer></form>

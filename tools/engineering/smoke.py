@@ -27,7 +27,7 @@ async def run():
     )
     async with stdio_client(settings) as streams, ClientSession(*streams) as client:
         await client.initialize()
-        assert len((await client.list_tools()).tools) == 16
+        assert len((await client.list_tools()).tools) == 21
 
         async def use(tool_name, **kwargs):
             r = await client.call_tool(tool_name, kwargs)
@@ -36,6 +36,8 @@ async def run():
 
         row = (await use("engineering_dashboard"))["results"][0]
         pk = row["id"]
+        for section in ("time", "sprints", "releases"):
+            assert "rows" in await use("delivery_view", section=section, project_id=row["project_id"])
         await use("set_engineering_fields", item_id=pk, fields={"Region": "West"})
         await use("set_recurrence", item_id=pk, cadence="quarterly")
         await use("track_pull_request", item_id=pk, url="https://github.com/example/demo/pull/42")

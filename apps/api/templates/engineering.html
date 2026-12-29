@@ -27,6 +27,12 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 @media(max-width:600px){nav a{min-width:38%}label{max-width:100%}summary b{margin:0 4px}}
 .tabs{display:flex;flex-wrap:wrap;gap:20px;border-bottom:1px solid #dce1ea;margin:20px 0}
 .tabs a{padding:8px 0;color:#536177}.tabs .active{color:#344dbe;border-bottom:3px solid;font-weight:600}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;align-items:stretch}
+.flow fieldset{background:#f5f7fc;border:1px solid #dce3f3;border-radius:9px;padding:12px;min-width:0}
+.flow legend{font-weight:650;color:#344dbe;font-size:13px}.flow label{min-width:0;margin:6px 0}
+.flow select{width:100%;font-size:14px}.flow footer{grid-column:1/-1;margin:0}
+.flowpath{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}
+.flowpath span{padding:6px 10px;border-radius:6px;background:#eef2ff;color:#344ba0}
 {% block styles %}{% endblock %}
 </style>
 <main>
@@ -37,6 +43,10 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <a href="{% url 'planning-roadmap' slug %}" {% if section == "roadmap" %}class="active"{% endif %}>Roadmap</a>
 <a href="{% url 'planning-agents' slug %}" {% if section == "agents" %}class="active"{% endif %}>Agents</a>
 <a href="{% url 'planning-portfolio' slug %}" {% if section == "portfolio" %}class="active"{% endif %}>Portfolio</a>
+<a href="{% url 'planning-sprints' slug %}" {% if section == "sprints" %}class="active"{% endif %}>Sprints</a>
+<a href="{% url 'planning-time' slug %}" {% if section == "time" %}class="active"{% endif %}>Time</a>
+<a href="{% url 'planning-releases' slug %}" {% if section == "releases" %}class="active"{% endif %}>Releases</a>
+{% if not section %}<a href="?rules=1#workflows">Workflows</a>{% else %}<a href="{% url 'engineering-board' slug %}?rules=1#workflows">Workflows</a>{% endif %}
 </div>
 {% if error %}<section role="alert"><h2>Changes weren’t saved</h2><p>{{ error }}</p>
 <p>Go back to correct the form or <a href="{% url 'engineering-board' slug %}">return to Engineering</a>.</p></section>
@@ -51,17 +61,15 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <a href="?scope=all">All work<strong>{{ summary.all_items }}</strong></a>
 </nav>
 {% if projects %}
-<details class="rules" {% if request.GET.rules %}open{% endif %}>
+<details id="workflows" class="rules" {% if request.GET.rules %}open{% endif %}>
 <summary><b>Automations</b> {{ rules|length }} rules · Project admins</summary>
 <p>New rules start paused. Review the matches before enabling. Every ten minutes, enabled rules check open items and act once per item.</p>
-<form method="post" action="{% url 'engineering-rules' slug %}">{% csrf_token %}
-<label>Project<select name="project_id">{% for project in projects %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}</select></label>
-<label>When<select name="trigger">{% for id,label in triggers.items %}<option value="{{ id }}">{{ label }}</option>{% endfor %}</select></label>
-<label>Then<select name="action">{% for id,label in actions.items %}<option value="{{ id }}">{{ label }}</option>{% endfor %}</select></label>
-<button>Preview rule</button></form>
+{% include "workflow.html" %}
 <small>Blocked work can only be prioritized. Only finished epics can be completed by a rule. Set merge completion per item.</small>
 {% for rule in rules %}
 <section><b>{{ rule.project }} · {{ rule.description }}</b> <span class="tag">{% if rule.enabled %}Enabled{% else %}Paused{% endif %}</span>
+<div class="flowpath"><span>{{ rule.trigger }}</span> → <span>{{ rule.group_filter|default:"Any state" }} · {{ rule.priority_filter|default:"Any priority" }}</span> → <span>{{ rule.action }}</span>{% if rule.notify %} → <span>Inbox</span>{% endif %}</div>
+{% if not rule.enabled %}<details><summary>Edit paused workflow</summary>{% include "workflow.html" %}</details>{% endif %}
 <p>{{ rule.match_count }} matches{% if rule.preview %} · {{ rule.preview|join:", " }}{% endif %} · {{ rule.run_count }} changes</p>
 {% for event in rule.recent %}<div>{{ event.item }} · {{ event.before }} → {{ event.after }} · {{ event.at }}</div>{% endfor %}
 <form method="post" action="{% url 'engineering-rules' slug %}">{% csrf_token %}

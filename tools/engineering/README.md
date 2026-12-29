@@ -164,3 +164,29 @@ channel. Reprovision subscribers if the Django secret changes. The endpoint acce
 and ignores fork PRs. Delivery IDs, payload digests and per-PR event times suppress replay.
 Only one unambiguous work item key is eligible for first discovery. An existing manual link
 wins. Merged events respect the existing completion switch, which defaults to off.
+
+## Delivery tools
+
+Migration 0131 adds sprint plans, rule filters, personal time and release records. These
+features use the existing project and workspace membership checks. Project admins can create
+native Plane cycles, which enables Cycles in the selected project. Assign open items and set
+sprint estimates in points. Zero means unestimated. Capacity is advisory. Carryover moves one
+unfinished item to a later cycle and retains its estimate. Burndown uses membership dates,
+carryover dates, current estimates and completion timestamps. It cannot reconstruct previous
+estimate edits or reopenings. Velocity averages points delivered during the last three ended cycles.
+
+Open Workflows to preview a trigger, optional priority and state filters, an action and an
+optional Plane inbox notification. Pause before editing. Execution history and the once-per-item
+guard survive edits. Enabling selects the admin who will receive future notifications.
+
+Time is private to the current account. Log a start and elapsed minutes, using project local time
+unless an offset is supplied. A working agent can call record_time with action pulse or update
+its session during activity. Only gaps of 1–90 seconds count. Longer gaps, idle states and overlaps
+are skipped. No background timer infers runtime from the age of a claim.
+
+Draft a version from an active milestone. Notes list completed items and freeze on internal
+publication. Moved or inaccessible items are omitted. Attach HTTPS deployment links with environment
+and outcome. This records deployment history without triggering external deployments.
+
+Use delivery_view to read sprints, time or releases. Write through manage_sprint, record_time,
+manage_release and edit_workflow. The browser pages are under the Engineering navigation.

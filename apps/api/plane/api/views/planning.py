@@ -20,6 +20,15 @@ from rest_framework.response import Response
 from plane.api.views.base import BaseAPIView
 from plane.api.views.engineering import BoardSession, accessible, visible_projects
 from plane.api.views.operations import portfolio
+from plane.api.views.delivery import (
+    sprint_rows,
+    sprint_change,
+    time_rows,
+    time_change,
+    release_rows,
+    release_change,
+    pulse,
+)
 from plane.db.engineering import key, managed_projects
 from plane.db.models import State
 from plane.db.models.issue import EngineeringItem, EngineeringMilestone, EngineeringSession
@@ -261,6 +270,8 @@ def session_change(user, slug, data):
         if current.owner_id != user.pk:
             if item.project_id not in admins or values != {"status": "released"}:
                 raise PermissionDenied("Only the owner can update this session. Admins may release it.")
+        if current.owner_id == user.pk:
+            pulse(current, item, timezone.now())
         if "agent" in values:
             raise ValidationError("Release the current claim before changing agents.")
     else:
@@ -315,8 +326,22 @@ def sessions(user, slug, params):
     }
 
 
-READ = {"portfolio": portfolio, "roadmap": roadmap, "agents": sessions}
-WRITE = {"milestones": save_milestone, "assign": assign, "agents": session_change}
+READ = {
+    "sprints": sprint_rows,
+    "time": time_rows,
+    "releases": release_rows,
+    "portfolio": portfolio,
+    "roadmap": roadmap,
+    "agents": sessions,
+}
+WRITE = {
+    "sprints": sprint_change,
+    "time": time_change,
+    "releases": release_change,
+    "milestones": save_milestone,
+    "assign": assign,
+    "agents": session_change,
+}
 
 
 class PlanningAPI(BaseAPIView):
@@ -345,6 +370,12 @@ class PlanningBoard(BoardSession):
 
     def post(self, request, slug, section):
         result = WRITE[section](request.user, slug, request.POST)
+        if section in ("sprints", "time", "releases"):
+            return redirect(
+                reverse("planning-" + section, kwargs={"slug": slug})
+                + "?"
+                + urlencode({"project_id": result["project_id"]})
+            )
         if section == "assign":
             return redirect("engineering-board", slug=slug)
         destination = "agents" if section == "agents" else "roadmap"

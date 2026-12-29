@@ -41,6 +41,9 @@ urlpatterns = [
 ]
 
 for section, methods in {
+    "sprints": ["get", "post"],
+    "time": ["get", "post"],
+    "releases": ["get", "post"],
     "portfolio": ["get"],
     "roadmap": ["get"],
     "milestones": ["post"],

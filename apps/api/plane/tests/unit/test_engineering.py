@@ -490,3 +490,129 @@ def test_portfolio_forecast(item, api_key_client):
     Issue.objects.filter(pk=other.pk).update(completed_at=timezone.now())
     r = api_key_client.get(url).json()["rows"][0]
     assert r["forecast"] == (today + timedelta(days=28)).isoformat() and r["status"] == "At risk"
+
+
+def test_sprint_planning(item, api_key_client):
+    from django.utils import timezone
+    from datetime import timedelta
+    from plane.db.models.cycle import CycleIssue
+
+    url = API + "sprints/"
+    today = timezone.localdate()
+
+    def post(action, **kwargs):
+        return api_key_client.post(url, dict(action=action, project_id=str(item.project_id), **kwargs), format="json")
+
+    def create(offset):
+        return post(
+            "create",
+            name=f"Sprint {offset}",
+            capacity=5,
+            start=str(today + timedelta(days=offset)),
+            end=str(today + timedelta(days=offset + 5)),
+        )
+
+    assert create(0).status_code == 404
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    first = create(0).json()["id"]
+    assert create(2).status_code == 400
+    second = create(7).json()["id"]
+    args = dict(cycle_id=first, item_id=str(item.id))
+    assert post("add", points=8, **args).status_code == 200
+    assert post("add", points=8, **args).status_code == 400
+    row = api_key_client.get(url).json()["rows"][0]
+    assert row["over"] and row["chart"][-1]["remaining"] == 8
+    assert post("estimate", points=3, **args).status_code == 200
+    assert post("carry", target_id=first, **args).status_code == 400
+    assert post("carry", target_id=second, **args).status_code == 200
+    assert str(CycleIssue.objects.get(issue=item).cycle_id) == second
+    old, new = api_key_client.get(url).json()["rows"]
+    assert old["carried"] == 1 and new["points"] == 3 and old["points"] == 0
+
+
+def test_delivery_time(item, api_key_client):
+    from django.utils import timezone
+    from datetime import timedelta
+    from plane.db.models.issue import EngineeringSession
+
+    url = API + "time/"
+
+    def post(action, **kwargs):
+        return api_key_client.post(url, dict(action=action, item_id=str(item.pk), **kwargs), format="json")
+
+    start = (timezone.now() - timedelta(hours=1)).isoformat()
+    entry = post("log", start=start, minutes=30).json()
+    assert post("log", start=start, minutes=10).status_code == 400
+    assert post("log", start=timezone.now().isoformat(), minutes=1).status_code == 400
+    session = api_key_client.post(API + "agents/", dict(item_id=str(item.pk), agent="Test"), format="json").json()["id"]
+    for gap, expected in [(180, 0), (40, 40)]:
+        EngineeringSession.objects.filter(pk=session).update(updated_at=timezone.now() - timedelta(seconds=gap))
+        assert post("pulse", session_id=session).json()["seconds"] == expected
+    totals = api_key_client.get(url).json()
+    assert (totals["manual"], totals["agent"], totals["total"]) == (1800, 40, 1840)
+    assert post("remove", entry_id=entry["id"]).status_code == 200
+    assert api_key_client.get(url).json()["manual"] == 0
+
+
+def test_release_notes(item, api_key_client):
+    from plane.db.models.issue import EngineeringMilestone
+
+    url = API + "releases/"
+
+    def post(action, **kwargs):
+        return api_key_client.post(url, dict(action=action, project_id=str(item.project_id), **kwargs), format="json")
+
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    m = EngineeringMilestone.objects.create(
+        project=item.project, name="Launch", start_date=date.today(), target_date=date.today()
+    )
+    EngineeringItem.objects.create(issue=item, milestone=m)
+    rid = post("draft", milestone_id=str(m.pk), version="v1").json()["id"]
+    assert post("publish", release_id=rid).status_code == 400
+    item.state = State.objects.get(group="completed")
+    item.save()
+    assert post("publish", release_id=rid).status_code == 200
+    Issue.objects.filter(pk=item.pk).update(name="Changed after release")
+    args = dict(release_id=rid, environment="prod", status="succeeded")
+    assert post("deployment", url="http://example.org", **args).status_code == 400
+    for _ in range(2):
+        assert post("deployment", url="https://example.org/run", **args).status_code == 200
+    row = api_key_client.get(url).json()["rows"][0]
+    assert "Review order" in row["notes"] and len(row["deployments"]) == 1
+
+
+def test_visual_rule(item, api_key_client):
+    from plane.db.models import Notification
+
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    Issue.objects.filter(pk=item.pk).update(priority="low", target_date=date(2020, 1, 1))
+
+    def post(**kwargs):
+        return api_key_client.post(API + "rules/", kwargs, format="json")
+
+    spec = dict(trigger="overdue", action="high", group_filter="backlog", notify=True)
+    rule = post(project_id=str(item.project_id), priority_filter="medium", **spec).json()
+    assert rule["match_count"] == 0
+    rid = rule["id"]
+    assert post(rule_id=rid, priority_filter="low", **spec).json()["match_count"] == 1
+    assert post(rule_id=rid, enabled=True).status_code == 200
+    assert post(rule_id=rid, **spec).status_code == 400
+    refresh_engineering()
+    refresh_engineering()
+    assert Notification.objects.filter(entity_identifier=item.pk).count() == 1
+
+
+def test_delivery_pages(item, client, create_user):
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    client.force_login(create_user)
+    assert (
+        client.post(
+            API.replace("/v1", "") + "time/",
+            dict(action="log", item_id=str(item.pk), start="2020-01-01T10:30", minutes=30),
+        ).status_code
+        == 302
+    )
+    for view in ["sprints/", "time/", "releases/", ""]:
+        response = client.get(API.replace("/v1", "") + view)
+        assert response.status_code == 200
+        assert b"Workflows" in response.content

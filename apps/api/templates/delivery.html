@@ -1,0 +1,51 @@
+<form method="get"><label class="wide">Project<select name="project_id">{% for p in projects %}<option value="{{ p.id }}" {% if p.id == project_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label><button>Show {{ section }}</button></form>
+{% if not project_id %}<p>No accessible projects.</p>
+{% elif section == "sprints" %}
+<h2>{{ project }} · Sprint planning</h2>
+<p>Average velocity · {% if velocity != None %}{{ velocity }} points over the last three completed cycles or fewer{% else %}Available after the first cycle ends{% endif %}</p>
+{% if admin %}<details><summary>+ Plan a cycle</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ project_id }}">
+<label>Name<input name="name" required maxlength="100"></label><label>Start<input type="date" name="start" required></label><label>End<input type="date" name="end" required></label>
+<label>Capacity in points<input name="capacity" type="number" min="1" max="10000" required></label><button name="action" value="create">Create cycle</button></form>
+<small>Creating a sprint enables Cycles for this project. Estimates apply to this sprint.</small></details>{% endif %}
+{% for r in rows %}<article class="agent"><h3>{{ r.name }} {% if r.over %}<span class="tag warn">Over capacity</span>{% endif %}</h3>
+<small>{{ r.start|default:"Unscheduled" }} – {{ r.end|default:"No end date" }} · {{ r.unestimated }} unestimated · {{ r.carried }} carried out</small>
+<div class="stats"><div>Planned<strong>{{ r.points }}</strong></div><div>Capacity<strong>{{ r.capacity|default:"—" }}</strong></div><div>Delivered<strong>{{ r.velocity }}</strong></div></div>
+{% if r.chart %}<b>Remaining points</b><div class="burn">{% for x in r.chart %}<span style="height:{{ x.height }}%" title="{{ x.date }} · {{ x.remaining }} points"></span>{% endfor %}</div>
+<footer><small>{{ r.chart.0.date }} · {{ r.chart.0.remaining }}</small>{% with last=r.chart|last %}<small>{{ last.date }} · {{ last.remaining }}</small>{% endwith %}</footer>{% endif %}
+{% if admin %}<details><summary>Adjust capacity or add work</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ project_id }}"><input type="hidden" name="cycle_id" value="{{ r.id }}">
+<label>Capacity<input name="capacity" type="number" value="{{ r.capacity }}" min="0" required></label><button name="action" value="capacity">Save capacity</button></form>
+{% if available %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ project_id }}"><input type="hidden" name="cycle_id" value="{{ r.id }}">
+<label class="wide">Open work<select name="item_id">{% for i in available %}<option value="{{ i.id }}">{{ i.key }} · {{ i.name }}</option>{% endfor %}</select></label>
+<label>Points<input type="number" name="points" min="0" required></label><button name="action" value="add">Add item</button></form>{% endif %}</details>{% endif %}
+{% for i in r.items %}<div class="line"><a class="wide" href="/{{ slug }}/projects/{{ project_id }}/issues/{{ i.id }}/">{{ i.key }} · {{ i.name }}</a>
+{% if admin and not i.done %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ project_id }}"><input type="hidden" name="cycle_id" value="{{ r.id }}"><input type="hidden" name="item_id" value="{{ i.id }}">
+<input aria-label="Points for {{ i.key }}" type="number" name="points" min="0" value="{{ i.points }}"><button name="action" value="estimate">Estimate</button>
+{% if r.targets %}<select name="target_id" aria-label="Destination cycle">{% for t in r.targets %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select><button name="action" value="carry">Carry over</button>{% endif %}</form>
+{% else %}{{ i.points }} pts {% if i.done %}✓{% endif %}{% endif %}</div>{% endfor %}</article>
+{% empty %}<p>No cycles planned for this project.</p>{% endfor %}
+{% elif section == "time" %}
+<h2>{{ project }} · My time</h2>
+<div class="stats"><div>Manual<strong>{{ elapsed.manual }}</strong></div><div>Agent<strong>{{ elapsed.agent }}</strong></div><div>Total<strong>{{ elapsed.total }}</strong></div></div>
+<small>Durations are hours, minutes and seconds. Start times use {{ zone }}. Agent activity counts only between working updates at most 90 seconds apart. Overlapping time is excluded.</small>
+{% if items %}<form method="post">{% csrf_token %}<label class="wide">Work item<select name="item_id">{% for i in items %}<option value="{{ i.id }}">{{ i.key }} · {{ i.name }}</option>{% endfor %}</select></label>
+<label>Start<input type="datetime-local" name="start" required></label><label>Minutes<input type="number" name="minutes" min="1" max="1440" required></label>
+<label>Note<input name="note" maxlength="255"></label><button name="action" value="log">Log time</button></form>{% endif %}
+{% for r in rows %}<div class="line"><a class="wide" href="/{{ slug }}/projects/{{ project_id }}/issues/{{ r.item_id }}/">{{ r.key }} · {{ r.name }}</a><span class="tag">{{ r.agent|default:"Manual" }}</span>{{ r.start }} · {{ r.elapsed }} {{ r.note }}
+{% if not r.agent %}<form method="post">{% csrf_token %}<input type="hidden" name="entry_id" value="{{ r.id }}"><button name="action" value="remove">Remove</button></form>{% endif %}</div>{% empty %}<p>No time logged.</p>{% endfor %}
+{% else %}
+<h2>{{ project }} · Releases</h2>
+{% if admin and milestones %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ project_id }}">
+<label class="wide">Milestone<select name="milestone_id">{% for m in milestones %}<option value="{{ m.id }}">{{ m.name }}</option>{% endfor %}</select></label><label>Version<input name="version" required maxlength="80" placeholder="v1.0.0"></label>
+<button name="action" value="draft">Draft release</button></form>{% elif admin %}<p>Create a milestone in Roadmap to draft a release.</p>{% endif %}
+{% for r in rows %}<article class="agent"><h3>{{ r.version }} · {{ r.milestone }}</h3><small>{{ r.published|default:"Draft · Updates as milestone work is completed" }}</small>
+{% if r.items %}<label>Release notes<textarea readonly rows="5">{{ r.notes }}</textarea></label>
+{% for i in r.items %}<a href="/{{ slug }}/projects/{{ project_id }}/issues/{{ i.id }}/">{{ i.key }} ↗</a> {% endfor %}{% else %}<p>No completed work yet.</p>{% endif %}
+{% if admin %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ project_id }}"><input type="hidden" name="release_id" value="{{ r.id }}">
+{% if not r.published %}<small>Publishing freezes these notes in Plane.</small><button name="action" value="publish">Publish internally</button>
+{% else %}<label>Environment<input name="environment" maxlength="50" required placeholder="Production"></label><label class="wide">Deployment URL<input name="url" type="url" required placeholder="https://"></label>
+<label>Result<select name="status"><option>succeeded</option><option>failed</option><option>rolled back</option></select></label><button name="action" value="deployment">Record deployment</button>{% endif %}</form>{% endif %}
+{% for d in r.deployments %}<div class="line"><a href="{{ d.url }}" rel="noreferrer">{{ d.environment }} ↗</a> {{ d.status }} · {{ d.at }}</div>{% endfor %}</article>
+{% empty %}<p>No versions yet.</p>{% endfor %}
+{% endif %}

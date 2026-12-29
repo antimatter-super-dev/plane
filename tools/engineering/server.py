@@ -186,5 +186,70 @@ def portfolio(project_id: UUID | None = None) -> dict[str, Any]:
     return call("GET", "portfolio/", params={"project_id": str(project_id)} if project_id else {})
 
 
+@mcp.tool()
+def delivery_view(section: Literal["sprints", "time", "releases"], project_id: UUID) -> dict[str, Any]:
+    """Read sprint capacity and burndown, personal time entries, or release and deployment history."""
+    return call("GET", section + "/", params={"project_id": str(project_id)})
+
+
+@mcp.tool()
+def manage_sprint(
+    project_id: UUID,
+    action: Literal["create", "capacity", "estimate", "add", "carry"],
+    cycle_id: UUID | None = None,
+    item_id: UUID | None = None,
+    target_id: UUID | None = None,
+    points: int | None = None,
+    capacity: int | None = None,
+    name: str = "",
+    start: date | None = None,
+    end: date | None = None,
+) -> dict[str, Any]:
+    """Create a dated native cycle or plan work. Carry one unfinished item into a later target_id."""
+    return call("POST", "sprints/", json={k: str(v) for k, v in locals().items() if v is not None})
+
+
+@mcp.tool()
+def record_time(
+    action: Literal["log", "pulse", "remove"],
+    item_id: UUID | None = None,
+    session_id: UUID | None = None,
+    start: str = "",
+    minutes: int | None = None,
+    note: str = "",
+    entry_id: int | None = None,
+) -> dict[str, Any]:
+    """Log elapsed minutes, remove a manual entry, or pulse a working session during actual activity."""
+    return call("POST", "time/", json={k: str(v) for k, v in locals().items() if v is not None})
+
+
+@mcp.tool()
+def manage_release(
+    project_id: UUID,
+    action: Literal["draft", "publish", "deployment"],
+    milestone_id: UUID | None = None,
+    release_id: UUID | None = None,
+    version: str = "",
+    environment: str = "",
+    url: str = "",
+    status: Literal["succeeded", "failed", "rolled back"] = "succeeded",
+) -> dict[str, Any]:
+    """Draft from a milestone, freeze notes internally, or record an existing deployment URL. Does not deploy."""
+    return call("POST", "releases/", json={k: str(v) for k, v in locals().items() if v is not None})
+
+
+@mcp.tool()
+def edit_workflow(
+    rule_id: int,
+    trigger: Literal["blocked", "cleared", "overdue", "epic_ready", "merged"],
+    action: Literal["high", "urgent", "start", "complete"],
+    priority_filter: str = "",
+    group_filter: str = "",
+    notify: bool = False,
+) -> dict[str, Any]:
+    """Replace a paused rule and preview its matches. Notifications go to the enabling admin in Plane."""
+    return call("POST", "rules/", json=locals())
+
+
 if __name__ == "__main__":
     mcp.run()
