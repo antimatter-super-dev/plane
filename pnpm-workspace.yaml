@@ -87,7 +87,7 @@ catalog:
   "@vitest/coverage-v8": "^4.1.12"
   "ast-types": "0.14.2"
   "autoprefixer": "^10.4.19"
-  "axios": "1.20.0"
+  "axios": "1.21.0"
   "buffer": "^6.0.3"
   "chroma-js": "^3.2.0"
   "class-variance-authority": "0.7.1"
@@ -270,6 +270,8 @@ overrides:
   # only uses parser()/selector(); 7.0.0's sole break is safe insertion during iteration.
   postcss-selector-parser: 7.1.6
   axios: "catalog:"
+  domutils: 4.1.0
+  parse5: 8.1.1
   # EXACT pin, bump the number. CVE-2026-111755 / CVE-2026-111756 fixed in 1.16.1,
   # GHSA-mrwp-f3q8-3g9p in 1.16.2.
   follow-redirects: 1.16.3
