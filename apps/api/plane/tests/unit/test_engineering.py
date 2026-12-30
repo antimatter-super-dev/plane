@@ -1003,3 +1003,169 @@ def test_upstream_report():
             Mock(side_effect=[{"tag_name": "v1.6.0"}, {"files": [{"filename": "foo"}] * 300, "status": "ahead"}])
         )["status"]
     )
+
+
+DESK = API.replace("/v1", "") + "desk/"
+
+
+def test_desk_permissions_and_workflows(item, client, create_user, monkeypatch):
+    from plane.db.models.issue import EngineeringPolicy, EngineeringCapacity
+
+    monkeypatch.setenv("WEB_URL", "https://plane.example")
+    client.force_login(create_user)
+    p = item.project
+    data = dict(project_id=p.pk)
+
+    def post(action, **kw):
+        return client.post(DESK, dict(data, action=action, **kw))
+
+    assert post("schedule", schedule="daily").status_code == 403
+    assert post("limit", limit=3).status_code == 302
+    assert EngineeringCapacity.objects.get().daily_limit == 3
+    ProjectMember.objects.filter(project=p).update(role=20)
+    for page in ["inbox", "timeline", "capacity", "item", "roles", "reports", "calendar", "summary"]:
+        r = client.get(DESK, dict(data, page=page, item=item.pk))
+        assert r.status_code == 200, page
+    assert post("role", name="Planner", members=[create_user.pk], grants=["classify", "report"]).status_code == 302
+    assert post("role", name="Bad", members=[create_user.pk], grants=["admin"]).status_code == 400
+    states = [State.objects.get(project=p, group=g).pk for g in ("backlog", "started", "completed")]
+    assert post("type", name="Build", step=states).status_code == 302
+    kind = next(iter(EngineeringPolicy.objects.get().workflows))
+    ProjectMember.objects.filter(project=p).update(role=15)
+    assert post("type", name="Build", step=states).status_code == 403
+    assert post("classify", item=item.pk, type=kind).status_code == 302
+    assert post("advance", item=item.pk, target=states[2]).status_code == 400
+    assert post("advance", item=item.pk, target=states[1]).status_code == 302
+    item.refresh_from_db()
+    assert item.state_id == states[1]
+    assert post("schedule", schedule="weekly").status_code == 302
+    for fmt in ["csv", "pdf"]:
+        response = client.get(DESK, dict(data, page="reports", download=fmt))
+        assert b"Review order" in response.content if fmt == "csv" else response.content.startswith(b"%PDF")
+    assert post("schedule", schedule="off").status_code == 302
+    assert not EngineeringPolicy.objects.get().snapshot
+
+
+def test_dependency_move(item, create_user, client):
+    from plane.db.models.issue import IssueRelation
+
+    p = item.project
+    ProjectMember.objects.filter(project=p).update(role=20)
+    client.force_login(create_user)
+    child = Issue.objects.create(project=p, name="Release", start_date=date(2096, 2, 1), target_date=date(2096, 2, 3))
+    IssueRelation.objects.create(project=p, issue=child, related_issue=item, relation_type="blocked_by")
+    data = dict(project_id=p.pk, action="move", item=item.pk, date="2096-02-10")
+    preview = client.post(DESK, data)
+    assert len(preview.context["changes"]) == 2
+    assert client.post(DESK, dict(data, confirm="fake")).status_code == 400
+    assert client.post(DESK, dict(data, confirm=preview.context["signature"])).status_code == 302
+    child.refresh_from_db()
+    assert child.target_date == date(2096, 2, 13)
+    assert client.post(DESK, dict(data, confirm=preview.context["signature"])).status_code == 400
+    IssueRelation.objects.create(project=p, issue=item, related_issue=child, relation_type="blocked_by")
+    assert client.post(DESK, data).status_code == 400
+
+
+def test_desk_import(item, create_user, monkeypatch):
+    from plane.db.engineering_remote import ingest
+
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    monkeypatch.setenv("PLANE_GITHUB_OPERATOR", str(create_user.pk))
+    monkeypatch.setenv("PLANE_GITHUB_WORKSPACE", item.workspace.slug)
+    batch = dict(
+        project=str(item.project_id),
+        code="DEMO",
+        repository="demo/test",
+        repo_id=77,
+        issues=[[1, 23, item.name], [2, 24, "New bug"]],
+        commits=[[item.sequence_id, "a" * 40]],
+    )
+    ingest(batch)
+    ingest(batch)
+    assert Issue.objects.filter(project=item.project).count() == 2
+    assert IssueLink.objects.filter(project=item.project).count() == 3
+
+
+def test_desk_calendar(item, create_user):
+    from plane.bgtasks.desk_calendar import sync
+    from plane.db.models.issue import EngineeringCalendar
+    from plane.license.utils.encryption import encrypt_data
+
+    row = EngineeringCalendar.objects.create(project=item.project, owner=create_user, credential=encrypt_data("test"))
+    with (
+        patch("plane.bgtasks.desk_calendar.exchange", return_value={"access_token": "test"}),
+        patch("plane.bgtasks.desk_calendar.requests.request") as send,
+    ):
+        send.return_value.json.return_value = {"id": "calendar-id"}
+        sync(row)
+        sync(row)
+        assert send.call_count == 2
+        assert row.events[item.pk.hex]["end"]["date"] == "2096-02-01"
+        Issue.objects.filter(pk=item.pk).update(target_date=None)
+        sync(row)
+        assert send.call_args.args[0] == "DELETE"
+
+
+def test_desk_branching(item, create_user):
+    from plane.api.views.engineering import configure
+    from plane.db.engineering import apply_rule
+    from plane.db.models.issue import EngineeringRule
+
+    ProjectMember.objects.filter(project=item.project).update(role=20)
+    pk = configure(
+        create_user,
+        item.workspace.slug,
+        dict(project_id=item.project_id, trigger="overdue", action="urgent", condition="critical", otherwise="high"),
+    )
+    EngineeringRule.objects.filter(pk=pk).update(enabled=True)
+    other = Issue.objects.create(project=item.project, name="Other")
+    for i, priority, expected in [(item, "low", "high"), (other, "high", "urgent")]:
+        Issue.objects.filter(pk=i.pk).update(priority=priority, target_date=date(2000, 1, 1))
+        apply_rule(pk, i.pk)
+        i.refresh_from_db()
+        assert i.priority == expected
+
+
+def test_calendar_consent_state(item, client, create_user, monkeypatch):
+    from urllib.parse import urlsplit, parse_qs
+    from plane.bgtasks import desk_calendar
+    from plane.db.models.issue import EngineeringCalendar
+
+    monkeypatch.setenv("WEB_URL", "https://plane.example")
+    monkeypatch.setenv("PLANE_CALENDAR_CLIENT_ID", "test")
+    monkeypatch.setenv("PLANE_CALENDAR_CLIENT_SECRET", "test-only")
+    client.force_login(create_user)
+    consent = client.post(DESK, dict(project_id=item.project_id, action="connect"))
+    query = parse_qs(urlsplit(consent.url).query)
+    assert query["scope"] == [desk_calendar.SCOPE]
+    with patch.object(
+        desk_calendar, "exchange", return_value={"refresh_token": "temporary", "scope": desk_calendar.SCOPE}
+    ) as exchange:
+        params = dict(page="calendar", code="code", state=query["state"][0])
+        assert client.get(DESK, params).status_code == 302
+        assert client.get(DESK, params).status_code == 400
+        assert exchange.call_count == 1
+        assert EngineeringCalendar.objects.get().credential != "temporary"
+    assert client.post(DESK, dict(project_id=item.project_id, action="disconnect")).status_code == 302
+    assert not EngineeringCalendar.objects.exists()
+
+
+def test_scheduled_snapshot(item):
+    from plane.db.desk import generate_reports, export_csv
+    from plane.db.models.issue import EngineeringPolicy
+    from django.utils import timezone
+    from datetime import timedelta
+
+    p = EngineeringPolicy.objects.create(project=item.project, schedule="weekly")
+    generate_reports()
+    p.refresh_from_db()
+    assert len(p.snapshot) == 1
+    Issue.objects.create(project=item.project, name="=COMMAND()")
+    generate_reports()
+    p.refresh_from_db()
+    assert len(p.snapshot) == 1
+    p.generated = timezone.localdate() - timedelta(days=8)
+    p.save()
+    generate_reports()
+    p.refresh_from_db()
+    assert b"'=COMMAND()" in export_csv(p.snapshot)

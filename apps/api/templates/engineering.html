@@ -34,11 +34,21 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 .flowpath{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}
 .flowpath span{padding:6px 10px;border-radius:6px;background:#eef2ff;color:#344ba0}
 {% block styles %}{% endblock %}
+@media(max-width:680px){
+main{padding:16px 12px 54px;max-width:100%;overflow-wrap:anywhere}
+h1{font-size:24px;margin:14px 0}.tabs,.hubnav{flex-wrap:nowrap;overflow-x:auto;gap:14px;scroll-snap-type:x proximity}
+.tabs a,.hubnav a{flex:none;scroll-snap-align:start;min-height:44px}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}nav a{min-width:0;padding:10px}
+button,input,select,textarea{min-height:44px;font-size:16px}form>label,.flow{width:100%;min-width:0}
+.flow,.cards{grid-template-columns:minmax(0,1fr)}.card,details{padding:12px}details,section,article,fieldset{max-width:100%;min-width:0;overflow-x:auto}
+fieldset div{flex-wrap:wrap}fieldset input,fieldset select{width:100%;flex-basis:100%}
+}
 </style>
 <main>
 <a href="/{{ slug }}/">← {{ slug }}</a>
 <button id="palette" style="float:right">Commands ⌘ K</button><h1>Engineering</h1>
 <div class="tabs">
+<a href="{% url 'desk' slug %}" {% if section == 'desk' %}class="active"{% endif %}>Inbox & planning</a>
 <a href="{% url 'engineering-hub' slug %}" {% if section == "hub" %}class="active"{% endif %}>Dashboards & tools</a>
 <a href="{% url 'insights' slug %}" {% if section == "insights" %}class="active"{% endif %}>My Day & insights</a>
 <a href="{% url 'engineering-board' slug %}" {% if not section %}class="active"{% endif %}>Work items</a>
@@ -70,7 +80,7 @@ summary{overflow-wrap:anywhere}select{min-width:0}
 <small>Blocked work can only be prioritized. Only finished epics can be completed by a rule. Set merge completion per item.</small>
 {% for rule in rules %}
 <section><b>{{ rule.project }} · {{ rule.description }}</b> <span class="tag">{% if rule.enabled %}Enabled{% else %}Paused{% endif %}</span>
-<div class="flowpath"><span>{{ rule.trigger }}</span> → <span>{{ rule.group_filter|default:"Any state" }} · {{ rule.priority_filter|default:"Any priority" }}</span> → <span>{{ rule.action }}</span>{% if rule.notify %} → <span>Inbox</span>{% endif %}</div>
+<div class="flowpath"><span>{{ rule.trigger }}</span> → <span>{{ rule.group_filter|default:"Any state" }} · {{ rule.priority_filter|default:"Any priority" }}</span> → {% if rule.condition %}<span>IF {{ rule.condition }} → {{ rule.action }}<br>ELSE → {{ rule.otherwise }}</span>{% else %}<span>{{ rule.action }}</span>{% endif %}{% if rule.notify %} → <span>Inbox</span>{% endif %}</div>
 {% if not rule.enabled %}<details><summary>Edit paused workflow</summary>{% include "workflow.html" %}</details>{% endif %}
 <p>{{ rule.match_count }} matches{% if rule.preview %} · {{ rule.preview|join:", " }}{% endif %} · {{ rule.run_count }} changes</p>
 {% for event in rule.recent %}<div>{{ event.item }} · {{ event.before }} → {{ event.after }} · {{ event.at }}</div>{% endfor %}

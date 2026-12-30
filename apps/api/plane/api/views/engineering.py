@@ -329,6 +329,8 @@ class Board(BoardSession):
 
 
 class RuleSpec(serializers.Serializer):
+    condition = serializers.ChoiceField(choices=["blocked", "dated", "critical"], allow_blank=True, default="")
+    otherwise = serializers.ChoiceField(choices=ACTIONS, allow_blank=True, default="")
     priority_filter = serializers.ChoiceField(
         choices=["urgent", "high", "medium", "low", "none"], allow_blank=True, default=""
     )
@@ -339,6 +341,12 @@ class RuleSpec(serializers.Serializer):
     action = serializers.ChoiceField(choices=ACTIONS)
 
     def validate(self, attrs):
+        if bool(attrs["condition"]) != bool(attrs["otherwise"]):
+            raise serializers.ValidationError("Choose both a branch condition and an alternative action.")
+        if attrs["otherwise"]:
+            if attrs["otherwise"] == attrs["action"]:
+                raise serializers.ValidationError("Choose different actions for each branch.")
+            self.validate(dict(attrs, condition="", otherwise="", action=attrs["otherwise"]))
         if attrs["trigger"] == "blocked" and attrs["action"] in ("start", "complete"):
             raise serializers.ValidationError("Blocked items can only have their priority raised.")
         if attrs["action"] == "complete" and attrs["trigger"] != "epic_ready":
@@ -369,6 +377,8 @@ def rules(user, slug):
                 "trigger": rule.trigger,
                 "action": rule.action,
                 "enabled": rule.enabled,
+                "condition": rule.condition,
+                "otherwise": rule.otherwise,
                 "priority_filter": rule.priority_filter,
                 "group_filter": rule.group_filter,
                 "notify": rule.notify,

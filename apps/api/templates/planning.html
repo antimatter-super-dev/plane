@@ -24,6 +24,7 @@ textarea{font:inherit;border:1px solid #d6dbe5;border-radius:6px;padding:8px;res
 {% if section == "sprints" or section == "releases" or section == "time" %}{% include "delivery.html" %}
 {% elif section == "portfolio" %}{% include "portfolio.html" %}
 {% elif section == "roadmap" %}
+<a href="{% url 'desk' slug %}?page=timeline&amp;project_id={{ project_filter }}">Reschedule work and dependencies →</a><p>Drag an editable bar horizontally. Review a task move or save the revised milestone window. Moving a milestone leaves its tasks in place.</p>
 <form>
 <label class="wide">Project<select name="project_id"><option value="">All projects</option>
 {% for p in projects %}<option value="{{ p.pk }}" {% if project_filter == p.pk|stringformat:"s" %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
@@ -47,10 +48,11 @@ textarea{font:inherit;border:1px solid #d6dbe5;border-radius:6px;padding:8px;res
 <div><b>{% if row.key %}{{ row.key }} · {% endif %}{{ row.name }}</b>
 <small>{{ row.start_date|date:"M j" }} – {{ row.target_date|date:"M j, Y" }} · {{ row.status }}</small>
 {% if row.kind == "milestone" %}<small>{{ row.done }} / {{ row.members|length }} complete · {{ row.blocked }} blocked</small>{% endif %}</div>
-<div class="track"><div class="bar {{ row.kind }} {% if row.status == 'Complete' %}done{% elif row.blocked or row.status == 'Overdue' %}risk{% endif %}" style="left:{{ row.left|unlocalize }}%;width:{{ row.width|unlocalize }}%"></div>{% if today_pct != None %}<i title="Today" style="position:absolute;top:0;bottom:0;border-left:2px solid #d13d60;left:{{ today_pct|unlocalize }}%"></i>{% endif %}</div>
+<div class="track"><div {% if row.editable and not archived %}draggable="true" data-shift="{{ row.kind }}" title="Drag horizontally to preview new dates"{% endif %} class="bar {{ row.kind }} {% if row.status == 'Complete' %}done{% elif row.blocked or row.status == 'Overdue' %}risk{% endif %}" style="left:{{ row.left|unlocalize }}%;width:{{ row.width|unlocalize }}%"></div>{% if today_pct != None %}<i title="Today" style="position:absolute;top:0;bottom:0;border-left:2px solid #d13d60;left:{{ today_pct|unlocalize }}%"></i>{% endif %}</div>
 </summary>
 <section>
 {% if row.kind == "item" %}<a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ row.id }}/">Open {{ row.key }} ↗</a>
+{% if row.editable %}<form method="post" action="{% url 'desk' slug %}">{% csrf_token %}<input type="hidden" name="action" value="move"><input type="hidden" name="project_id" value="{{ row.project_id }}"><input type="hidden" name="item" value="{{ row.id }}"><label>Start<input type="date" name="date" required value="{{ row.start_date|date:'Y-m-d' }}"></label><button>Preview move</button></form>{% endif %}
 {% else %}
 {% for member in row.members %}<p>{% if member.done %}✓{% else %}○{% endif %} <a href="/{{ slug }}/projects/{{ row.project_id }}/issues/{{ member.id }}/">{{ member.key }} · {{ member.name }}</a>{% if member.blocked %} · Blocked{% endif %}</p>
 {% empty %}<p>No work assigned yet.</p>{% endfor %}
@@ -63,6 +65,27 @@ textarea{font:inherit;border:1px solid #d6dbe5;border-radius:6px;padding:8px;res
 <label><span><input type="checkbox" name="archived" {% if archived %}checked{% endif %}> Archived</span></label><button>Save</button></form>
 {% endif %}{% endif %}</section></details>
 {% empty %}<p>No milestones or dated work in this window. Adjust the dates or create a milestone.</p>{% endfor %}
+<script>
+for (const bar of document.querySelectorAll("[data-shift]")) {
+  const track=bar.parentElement, panel=bar.closest("details"), form=panel.querySelector("form");
+  let origin=null;
+  bar.style.cursor="grab";
+  bar.ondragstart=e=>{origin=e.clientX;e.dataTransfer.setData("text/plain",bar.dataset.shift)};
+  bar.ondragend=()=>{origin=null};
+  track.ondragover=e=>{if(origin!==null)e.preventDefault()};
+  track.ondrop=e=>{
+    if(origin===null)return;
+    e.preventDefault();
+    const days=Math.round((e.clientX-origin)*{{ days|unlocalize }}/track.clientWidth);
+    if(!days)return;
+    const dates=form.querySelectorAll("input[type=date]");
+    for(const input of dates)input.valueAsNumber=Date.parse(input.defaultValue)+86400000*days;
+    panel.open=true;
+    if(bar.dataset.shift==="item")form.requestSubmit();
+    else dates[0].focus();
+  }
+}
+</script>
 {% else %}
 <div class="tabs"><a href="?scope=active">Active</a><a href="?scope=needs_input">Needs input</a><a href="?scope=review">Review</a><a href="?scope=history">History</a></div>
 <p>{{ total }} sessions · {{ scope }}. Claim an unblocked item from <a href="{% url 'engineering-board' slug %}">Work items</a>.</p>

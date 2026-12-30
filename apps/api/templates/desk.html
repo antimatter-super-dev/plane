@@ -1,0 +1,87 @@
+{% extends "engineering.html" %}
+{% load l10n %}
+{% block styles %}
+.deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;align-items:start}
+.box{background:white;border:1px solid #dbe1ed;border-radius:12px;padding:16px;min-width:0;overflow-wrap:anywhere;margin:10px 0}
+.box h2{font-size:16px;margin:0 0 12px}.box h3{font-size:15px}.box p{margin:8px 0}
+.desklinks{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.desklinks a{padding:8px 12px;border-radius:8px;background:white;border:1px solid #dbe1ed}.desklinks a[aria-current]{background:#303e90;color:white}
+.row{padding:10px 0;border-top:1px solid #e7eaf2}.row form{margin:6px 0}.row b{font-size:13px;color:#465685}.deskforms form{align-items:end}.deskforms label{min-width:0}
+.scroll{overflow:auto}.lane{display:grid;grid-template-columns:215px repeat(28,35px);min-width:1195px;align-items:center;min-height:45px;border-bottom:1px solid #edf0f5;position:relative}
+.lane .name{position:sticky;left:0;z-index:2;background:white;grid-column:1;grid-row:1;padding:8px}
+.slot{grid-row:1;text-align:center;color:#64708a;font-size:12px;border-left:1px solid #edf0f5;min-height:36px}.slot.over{background:#d5dcff}
+.task{grid-row:1;z-index:1;background:#4754b1;color:white;border-radius:6px;padding:5px;cursor:grab;white-space:nowrap;overflow:hidden;font-size:12px}
+table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:10px;border-bottom:1px solid #edf0f5;vertical-align:top}td.hot{background:#ffede7;color:#8a351a}
+.inline{display:flex;align-items:center;gap:6px}.inline input{min-height:auto}.box select{max-width:100%;min-width:0}
+@media(max-width:680px){.desklinks{flex-wrap:nowrap;overflow-x:auto}.desklinks a{flex:none;min-height:44px}.deck{display:block}.lane{grid-template-columns:145px repeat(28,35px);min-width:1125px}.box{padding:12px}.deskforms form>*{max-width:100%}}
+{% endblock %}
+{% block panel %}
+<div class="deskforms">
+<div class="desklinks">{% for id,name in pages.items %}<a href="?page={{ id }}&amp;project_id={{ p.pk }}" {% if page == id %}aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</div>
+{% if page != 'inbox' and page != 'capacity' and page != 'confirm' %}
+<form><input type="hidden" name="page" value="{{ page }}"><label>Project<select name="project_id">{% for project in projects %}<option value="{{ project.pk }}" {% if project.pk == p.pk %}selected{% endif %}>{{ project.name }}</option>{% endfor %}</select></label><button>Switch</button></form>
+{% endif %}
+{% if page == 'inbox' %}
+<h2>Across your projects</h2>
+<div class="deck">
+<div class="box"><h2>Unread · {{ notes|length }}</h2>{% for n in notes %}<div class="row">{{ n.title }}<br><small>{{ n.created_at }}</small><form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="note" value="{{ n.pk }}"><button name="action" value="read">Mark read</button></form></div>{% empty %}You're caught up.{% endfor %}</div>
+<div class="box"><h2>Reviews · {{ reviews|length }}</h2>{% for i,status in reviews %}<div class="row"><a href="{{ i.engineering.pull_request }}">{{ i.project.identifier }}-{{ i.sequence_id }} · {{ i.name }}</a><p>{{ status }}</p></div>{% empty %}No reviews waiting.{% endfor %}</div>
+<div class="box"><h2>Blocked · {{ blocked|length }}</h2>{% for i in blocked %}<div class="row"><a href="/{{ slug }}/projects/{{ i.project_id }}/issues/{{ i.pk }}/">{{ i.project.identifier }}-{{ i.sequence_id }} · {{ i.name }}</a></div>{% empty %}No blocked work.{% endfor %}</div>
+<div class="box"><h2>Due or overdue · {{ due|length }}</h2>{% for i in due %}<div class="row"><a href="/{{ slug }}/projects/{{ i.project_id }}/issues/{{ i.pk }}/">{{ i.project.identifier }}-{{ i.sequence_id }} · {{ i.name }}</a> · {{ i.target_date }}</div>{% empty %}No deadlines today.{% endfor %}</div>
+</div>
+{% elif page == "timeline" %}
+<h2>Schedule · {{ days.0 }} – {{ days.27 }}</h2>
+<a href="?page=timeline&amp;project_id={{ p.pk }}&amp;from={{ prev|date:'Y-m-d' }}">← Previous</a> · <a href="?page=timeline&amp;project_id={{ p.pk }}&amp;from={{ following|date:'Y-m-d' }}">Next four weeks →</a>
+{% if "plan" in rights %}<p>Drag a bar to a start date or use the date picker. Review dependent changes before applying.</p>
+<form method="post" id="move">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="action" value="move"><label>Open item<select name="item" required>{% for i,l,r in rows %}<option value="{{ i.pk }}">{{ p.identifier }}-{{ i.sequence_id }} · {{ i.name }}</option>{% endfor %}</select></label><label>New start<input type="date" required name="date"></label><button>Preview move</button></form>{% endif %}
+<div class="scroll box"><div class="lane"><b class="name">Work item</b>{% for d in days %}<div class="slot" style="grid-column:{{ forloop.counter|add:'1' }}">{{ d|date:"D" }}<br>{{ d.day }}</div>{% endfor %}</div>
+{% for i,l,r in rows %}<div class="lane"><a class="name" href="?page=item&amp;project_id={{ p.pk }}&amp;item={{ i.pk }}">{{ i.sequence_id }} · {{ i.name }}</a>
+{% for d in days %}<div class="slot" data-date="{{ d|date:'Y-m-d' }}" style="grid-column:{{ forloop.counter|add:'1' }}"></div>{% endfor %}
+{% if r %}<div class="task" {% if "plan" in rights %}draggable="true"{% endif %} data-id="{{ i.pk }}" style="grid-column:{{ l|add:'1' }}/{{ r|add:'1' }}" title="{{ i.start_date }} – {{ i.target_date }}">{{ i.sequence_id }} · {{ i.name }}</div>{% endif %}</div>{% endfor %}</div>
+{% if "plan" in rights %}<script>
+const moveForm=document.getElementById("move");
+let moving;
+for(const task of document.querySelectorAll(".task")){
+ task.ondragstart=e=>{moving=task.dataset.id;e.dataTransfer.setData("text/plain",moving);document.querySelectorAll(".task").forEach(t=>t.style.pointerEvents="none")};
+ task.ondragend=()=>{moving=null;document.querySelectorAll(".task").forEach(t=>t.style.pointerEvents="")};
+}
+for(const cell of document.querySelectorAll("[data-date]")){
+ cell.ondragover=e=>{if(moving){e.preventDefault();cell.classList.add("over")}};
+ cell.ondragleave=()=>cell.classList.remove("over");
+ cell.ondrop=e=>{if(!moving)return;e.preventDefault();moveForm.elements.namedItem("item").value=moving;moveForm.elements.date.value=cell.dataset.date;moveForm.requestSubmit()};
+}
+</script>{% endif %}
+{% elif page == "confirm" %}
+<div class="box"><h2>Review schedule · {{ changes|length }} changes</h2>{% for i,a,b in changes %}<div class="row">{{ p.identifier }}-{{ i.sequence_id }} · {{ i.name }}<br>{{ i.start_date|default:"Unscheduled" }} – {{ i.target_date|default:"—" }} → <b>{{ a }} – {{ b }}</b></div>{% endfor %}
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="item" value="{{ data.item }}"><input type="hidden" name="date" value="{{ data.date }}"><input type="hidden" name="confirm" value="{{ signature }}">{% if changes %}<button name="action" value="move">Apply changes</button>{% endif %}<a href="?page=timeline&amp;project_id={{ p.pk }}">Back</a></form></div>
+{% elif page == "capacity" %}
+<h2>Capacity · next seven days</h2><p>Daily limits count simultaneous open assignments across visible projects. Expand a count to see the work.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><label>My daily limit<input type="number" name="limit" min="1" max="100" value="{{ mine }}" required></label><button name="action" value="limit">Save limit</button></form>
+<div class="scroll box"><table><thead><tr><th>Owner</th>{% for d in days %}<th>{{ d|date:"D j" }}</th>{% endfor %}</tr></thead><tbody>
+{% for owner,limit,week in people %}<tr><th>{{ owner.display_name|default:"Unassigned" }}</th>{% for tasks in week %}<td {% if limit and tasks|length > limit %}class="hot"{% endif %}><details><summary>{{ tasks|length }}{% if limit %}/{{ limit }}{% endif %}</summary>{% for i in tasks %}<p><a href="/{{ slug }}/projects/{{ i.project_id }}/issues/{{ i.pk }}/">{{ i.project.identifier }}-{{ i.sequence_id }} {{ i.name }}</a></p>{% endfor %}</details></td>{% endfor %}</tr>{% empty %}<tr><td>No scheduled assignments.</td></tr>{% endfor %}</tbody></table></div>
+{% elif page == "item" %}
+<form><input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="page" value="item"><label>Work item<select name="item">{% for i in items %}<option value="{{ i.pk }}" {% if i == selected %}selected{% endif %}>{{ p.identifier }}-{{ i.sequence_id }} · {{ i.name }}</option>{% endfor %}</select></label><button>Open workflow</button></form>
+{% if selected %}<div class="box"><h2><a href="/{{ slug }}/projects/{{ p.pk }}/issues/{{ selected.pk }}/">{{ selected.name }}</a></h2>
+<p>{{ selected.type.name|default:"No type" }} · {{ selected.state.name }}{% if selected.blocked %} · Blocked{% endif %}</p>
+{% for s in path %}{% if not forloop.first %} → {% endif %}{{ s.name }}{% endfor %}
+{% if "classify" in rights %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="item" value="{{ selected.pk }}"><label>Type<select name="type"><option value="">None</option>{% for t in types %}<option value="{{ t.pk }}" {% if selected.type_id == t.pk %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label><button name="action" value="classify">Assign</button>{% if next and not selected.blocked %}<input type="hidden" name="target" value="{{ next.pk }}"><button name="action" value="advance">Move to {{ next.name }}</button>{% endif %}</form>{% endif %}
+{% for link in links %}<p><a href="{{ link.url }}">{{ link.title }}</a></p>{% endfor %}</div>{% endif %}
+{% if "design" in rights %}<details><summary>Create or edit a project workflow</summary><p>Use the same name to replace a path. Steps guide transitions in Engineering.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><label>Type name<input name="name" required maxlength="80"></label>
+{% for n in "123456" %}<label>Step {{ n }}<select name="step"><option value="">Skip</option>{% for s in states %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}</select></label>{% endfor %}<button name="action" value="type">Save workflow</button></form></details>{% endif %}
+{% elif page == "roles" and admin %}
+<div class="box"><h2>Project roles · Engineering</h2><p>Grant additional Engineering actions to existing project members. Reusing a name replaces the role and its members. Native Plane access stays unchanged.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><label>Role name<input name="name" required maxlength="50"></label>
+<fieldset><legend>Actions</legend>{% for id,label in grant_list.items %}<label class="inline"><input type="checkbox" name="grants" value="{{ id }}">{{ label }}</label>{% endfor %}</fieldset>
+<fieldset><legend>Members</legend>{% for m in members %}<label class="inline"><input type="checkbox" name="members" value="{{ m.member_id }}">{{ m.member.display_name }}</label>{% endfor %}</fieldset><button name="action" value="role">Save role</button></form>
+{% for name,r in policy.roles.items %}<div class="row"><b>{{ name }}</b> · {{ r.grants|join:", " }} · {% for m in members %}{% if m.member_id|stringformat:"s" in r.members %}{{ m.member.display_name }} {% endif %}{% endfor %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><input type="hidden" name="name" value="{{ name }}"><button name="action" value="delete_role">Revoke role</button></form></div>{% endfor %}</div>
+{% elif page == "reports" and "report" in rights %}
+<div class="box"><h2>Scheduled reports</h2><p>Save the latest project snapshot here. The first report runs immediately. Turning scheduling off removes the snapshot.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}"><label>Frequency<select name="schedule"><option value="daily">Daily</option><option value="weekly" {% if policy.schedule == "weekly" %}selected{% endif %}>Weekly</option><option value="off">Off</option></select></label><button name="action" value="schedule">Save schedule</button></form>
+{% if policy.generated %}{{ policy.generated }} · {{ policy.snapshot|length }} work items · <a href="?page=reports&amp;project_id={{ p.pk }}&amp;download=pdf">PDF summary</a> · <a href="?page=reports&amp;project_id={{ p.pk }}&amp;download=csv">Full CSV</a>{% else %}No snapshot yet.{% endif %}</div>
+{% elif page == "calendar" %}
+<div class="box"><h2>Google Calendar · {{ p.name }}</h2><p>One-way sync creates a dedicated calendar with titles and dates of open work with due dates. Completed and removed tasks leave the calendar. Disconnecting stops updates and keeps the existing calendar.</p>
+{% if connection %}<p>{{ connection.status }} · {{ connection.updated }}</p>{% endif %}
+{% if configured or connection %}<form method="post">{% csrf_token %}<input type="hidden" name="project_id" value="{{ p.pk }}">{% if configured %}<button name="action" value="connect">Authorize Google Calendar</button>{% endif %}{% if connection %}<button name="action" value="disconnect">Disconnect</button>{% endif %}</form>{% else %}<p>Waiting for a Google OAuth client. Register this redirect URI</p><code>{{ callback }}</code>{% endif %}</div>
+{% else %}<p>This action requires a project role.</p>{% endif %}
+</div>
+{% endblock %}

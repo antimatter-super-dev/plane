@@ -840,6 +840,8 @@ class EngineeringItem(models.Model):
 
 
 class EngineeringRule(models.Model):
+    condition = models.CharField(max_length=20, blank=True, default="", db_default="")
+    otherwise = models.CharField(max_length=20, blank=True, default="", db_default="")
     priority_filter = models.CharField(max_length=12, blank=True, default="", db_default="")
     group_filter = models.CharField(max_length=12, blank=True, default="", db_default="")
     notify = models.BooleanField(default=False, db_default=False)
@@ -1066,3 +1068,34 @@ class EngineeringRemote(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["repository", "number"], name="engineering_remote_number")]
+
+
+class EngineeringPolicy(models.Model):
+    project = models.OneToOneField("db.Project", primary_key=True, on_delete=models.CASCADE)
+    roles = models.JSONField(default=dict)
+    workflows = models.JSONField(default=dict)
+    schedule = models.CharField(max_length=12, blank=True)
+    generated = models.DateField(null=True)
+    snapshot = models.JSONField(default=list)
+
+
+class EngineeringCalendar(models.Model):
+    project = models.ForeignKey("db.Project", on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    credential = models.TextField()
+    calendar = models.TextField(blank=True)
+    events = models.JSONField(default=dict)
+    status = models.CharField(max_length=120, blank=True)
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["project", "owner"], name="engineering_calendar_owner")]
+
+
+class EngineeringCapacity(models.Model):
+    workspace = models.ForeignKey("db.Workspace", on_delete=models.CASCADE)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    daily_limit = models.PositiveSmallIntegerField(default=5)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["workspace", "owner"], name="engineering_capacity_owner")]

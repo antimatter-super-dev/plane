@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import useSWR from "swr";
 import { observer } from "mobx-react";
 // plane imports
 import {
@@ -66,6 +67,17 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
   const { getUserDetails } = useMember();
   // derived values
   const issue = getIssueById(issueId);
+  const base = `/api/workspaces/${encodeURIComponent(workspaceSlug)}/engineering`;
+  const query = new URLSearchParams({ project_id: projectId, item: issueId }).toString();
+  const { data: engineering } = useSWR<{ summary: string; key: string }>(
+    issue ? `${base}/desk/?page=summary&${query}` : null,
+    async (url: string) => {
+      const result = await fetch(url);
+      if (!result.ok) throw new Error(String(result.status));
+      return result.json();
+    },
+    { shouldRetryOnError: false }
+  );
   if (!issue) return null;
 
   const projectDetails = getProjectById(issue.project_id);
@@ -109,6 +121,18 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
         )}
       </div>
 
+      {engineering && (
+        <div className="flex flex-col gap-1 rounded-md border border-subtle p-3 text-body-sm-regular">
+          <a className="font-medium text-accent-primary" href={`${base}/desk/?page=item&${query}`}>
+            {t("engineering_dashboard")} · {engineering.key}
+          </a>
+          <span className="break-words text-secondary">{engineering.summary}</span>
+          {/* i18n-ignore: GitHub is a product name. */}
+          <a className="text-accent-primary" href={`${base}/hub/?page=github&${query}`}>
+            GitHub
+          </a>
+        </div>
+      )}
       <div className={cn("flex flex-col gap-5", { "opacity-60": disabled })}>
         <IssueDetailSidebarGroup label={t("common.details")}>
           <SidebarPropertyListItem icon={ParentOutline} label={t("common.parent")}>

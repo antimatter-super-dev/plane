@@ -131,6 +131,18 @@ export const SidebarMenuItems = observer(function SidebarMenuItems() {
           ))}
           {canViewEngineering && (
             <ListItem density="comfortable">
+              <ListItemLink
+                href={`/api/workspaces/${encodeURIComponent(workspaceSlug.toString())}/engineering/desk/?page=inbox`}
+              >
+                <DashboardsOutline className="size-4 flex-shrink-0" />
+                <ListItemLabel>
+                  {t("engineering_dashboard")} · {t("notifications")}
+                </ListItemLabel>
+              </ListItemLink>
+            </ListItem>
+          )}
+          {canViewEngineering && (
+            <ListItem density="comfortable">
               <ListItemLink href={`/api/workspaces/${encodeURIComponent(workspaceSlug.toString())}/engineering/`}>
                 <DashboardsOutline className="size-4 flex-shrink-0" />
                 <ListItemLabel>{t("engineering_dashboard")}</ListItemLabel>

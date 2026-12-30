@@ -7,7 +7,7 @@ from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Q, Case, When, Value, CharField
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
@@ -216,13 +216,20 @@ def candidates(rule):
         )
     else:
         return items.none()
-    if rule.action == "high":
-        return items.exclude(priority__in=["high", "urgent"])
-    if rule.action == "urgent":
-        return items.exclude(priority="urgent")
-    if rule.action == "start":
-        return items.filter(blocked=False, state__group__in=["unstarted", "backlog"])
-    return items.filter(blocked=False)
+    action = Value(rule.action)
+    if rule.condition:
+        condition = {
+            "blocked": Q(blocked=True),
+            "dated": Q(target_date__isnull=False),
+            "critical": Q(priority__in=["urgent", "high"]),
+        }[rule.condition]
+        action = Case(When(condition, then=action), default=Value(rule.otherwise), output_field=CharField())
+    return items.annotate(chosen_action=action).filter(
+        (Q(chosen_action="high") & ~Q(priority__in=["high", "urgent"]))
+        | (Q(chosen_action="urgent") & ~Q(priority="urgent"))
+        | Q(chosen_action="start", blocked=False, state__group__in=["backlog", "unstarted"])
+        | Q(chosen_action="complete", blocked=False)
+    )
 
 
 @transaction.atomic
@@ -244,11 +251,11 @@ def apply_rule(rule_id, pk):
     item = candidates(rule).filter(pk=pk).first()
     if not item:
         return
-    if rule.action in ("urgent", "high"):
-        before, after = item.priority, rule.action
+    if item.chosen_action in ("urgent", "high"):
+        before, after = item.priority, item.chosen_action
         item.priority = after
     else:
-        group = {"start": "started", "complete": "completed"}[rule.action]
+        group = {"start": "started", "complete": "completed"}[item.chosen_action]
         state = State.objects.filter(project=rule.project, group=group).order_by("sequence").first()
         if not state:
             raise ValidationError("Workflow target state missing")
@@ -284,7 +291,7 @@ def apply_rule(rule_id, pk):
                     "id": str(event.pk),
                     "verb": "updated",
                     "actor": str(rule.created_by_id),
-                    "field": "priority" if rule.action in ("high", "urgent") else "state",
+                    "field": "priority" if item.chosen_action in ("high", "urgent") else "state",
                     "old_value": before,
                     "new_value": after,
                 },

@@ -125,3 +125,66 @@ def bridge():
         except Exception:
             EngineeringRemote.objects.filter(pk=pk).update(status="Sync failed · check access and retry")
     print('{"done":true}', flush=True)
+
+
+@transaction.atomic
+def ingest(batch):
+    """Import only into the operator's mapped product. Never authorize GitHub writes."""
+    from django.contrib.auth import get_user_model
+    from plane.db.models import IssueLink, Label
+    from plane.db.models.issue import IssueLabel
+
+    user = get_user_model().objects.get(pk=os.environ["PLANE_GITHUB_OPERATOR"])
+    p = (
+        managed_projects(user, os.environ["PLANE_GITHUB_WORKSPACE"])
+        .select_for_update()
+        .get(pk=batch["project"], identifier=batch["code"])
+    )
+    root = "https://github.com/" + batch["repository"]
+    for identity, number, title in batch["issues"]:
+        url = f"{root}/issues/{number}"
+        external = f"{batch['repo_id']}:{identity}"
+        if (
+            EngineeringRemote.objects.filter(repository=batch["repository"], number=number).exists()
+            or Issue.objects.filter(project=p, external_source="github-inbox", external_id=external).exists()
+            or IssueLink.objects.filter(project=p, url=url).exists()
+        ):
+            continue
+        match = list(
+            Issue.issue_objects.filter(project=p, name__iexact=title).exclude(external_source="github-inbox")[:2]
+        )
+        if len(match) > 1:
+            continue
+        if match:
+            item = match[0]
+        else:
+            item = Issue.objects.create(
+                project=p,
+                name=title,
+                created_by=user,
+                priority="medium",
+                external_source="github-inbox",
+                external_id=external,
+            )
+            label, _ = Label.objects.get_or_create(
+                project=p, workspace=p.workspace, name="GitHub", defaults={"color": "#4255b5"}
+            )
+            IssueLabel.objects.create(project=p, issue=item, label=label)
+        IssueLink.objects.create(project=p, issue=item, url=url, title=f"GitHub issue #{number}")
+    candidates = {
+        i.sequence_id: i
+        for i in Issue.issue_objects.filter(
+            project=p, sequence_id__in=[seq for seq, _ in batch["commits"]]
+        ).select_related("engineering")
+    }
+    existing = set(
+        IssueLink.objects.filter(project=p, url__startswith=root + "/commit/").values_list("issue_id", "url")
+    )
+    for seq, sha in batch["commits"]:
+        item = candidates.get(seq)
+        if item and (item.pk, f"{root}/commit/{sha}") in existing:
+            continue
+        if item and not getattr(getattr(item, "engineering", None), "discovery_disabled", False):
+            IssueLink.objects.get_or_create(
+                project=p, issue=item, url=f"{root}/commit/{sha}", defaults={"title": "Commit " + sha[:8]}
+            )

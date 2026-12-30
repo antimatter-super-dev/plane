@@ -207,6 +207,11 @@ def refresh_engineering():
     from plane.bgtasks.engineering_notifications import notify
 
     notify()
+    from plane.db.desk import generate_reports
+    from plane.bgtasks.desk_calendar import refresh_calendars
+
+    generate_reports()
+    refresh_calendars()
     if os.getenv("PLANE_CHECK_UPSTREAM") == "1":
         check_upstream()
 

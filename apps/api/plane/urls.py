@@ -15,6 +15,7 @@ from drf_spectacular.views import (
 
 from plane.api.views.engineering import Board, BoardRules, DashboardAPI, EngineeringAPI, RulesAPI
 
+from plane.api.views.desk import Desk
 from plane.api.views.hub import Hub, Portal
 from plane.api.views.insights import Insights
 from plane.api.views.github_events import github_event
@@ -23,6 +24,7 @@ from plane.api.views.planning import PlanningAPI, PlanningBoard
 handler404 = "plane.app.views.error_404.custom_404_view"
 
 urlpatterns = [
+    path("api/workspaces/<slug:slug>/engineering/desk/", Desk.as_view(), name="desk"),
     path("api/workspaces/<slug:slug>/engineering/hub/", Hub.as_view(), name="engineering-hub"),
     path("api/engineering/progress/<uuid:pk>/", Portal.as_view(), name="client-progress"),
     path("api/workspaces/<slug:slug>/engineering/insights/", Insights.as_view(), name="insights"),

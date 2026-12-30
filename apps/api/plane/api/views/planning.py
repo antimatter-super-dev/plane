@@ -195,6 +195,9 @@ def roadmap(user, slug, params):
             rows.append(
                 {
                     "kind": "item",
+                    "editable": item.project_id in admins
+                    and item.state
+                    and item.state.group in ("started", "unstarted", "backlog"),
                     "id": item.id,
                     "key": key(item),
                     "name": item.name,

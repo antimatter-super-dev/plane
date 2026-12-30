@@ -272,3 +272,29 @@ Set PLANE_CHECK_UPSTREAM=1 on the scheduled worker to check the public stable re
 daily. Update the comparison base in upstream_report when changing the image base.
 The report highlights sensitive paths and warns about truncated or divergent comparisons.
 No upgrade or deploy is automatic. This overlay requires migration 0134.
+
+### Inbox, schedule and project workflows
+
+Migration 0135 adds project policies, personal capacity limits, workflow branches
+and encrypted per-user Google calendar connections. Open Engineering → Inbox &
+planning or use the native sidebar link. Work item details and quick previews fetch
+a session-authenticated summary and link directly to the project workflow.
+
+The schedule moves one project at a time. Dropping a bar or entering a date
+previews the moves. Confirmation revalidates the dependency graph, authorizations
+and original dates. Child items move only to avoid overlaps. Capacity counts daily
+simultaneous assignments in visible projects, using five as the default limit.
+Roles delegate specific Engineering actions to existing project members. They
+cannot grant project membership or change native permissions. Custom types use
+Plane issue types and ordered states. The advance action enforces the configured
+path within Engineering. Native state editing remains available.
+
+Reports store the latest scheduled project snapshot for authorized downloads.
+PDF is a compact Western European text summary. Use CSV for full Unicode titles.
+The Google Calendar connection is optional. Register the redirect URI displayed
+on the Calendar page, enable the Calendar API and set PLANE_CALENDAR_CLIENT_ID
+and PLANE_CALENDAR_CLIENT_SECRET in the API and worker environments. Each
+authorization creates a secondary calendar for that user and project with the
+calendar.app.created scope. Open work with due dates is synchronized every ten
+minutes, up to 40 changed events per pass. Disconnecting forgets the credential
+and leaves the calendar intact. No Google events are imported.
